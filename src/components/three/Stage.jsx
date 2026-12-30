@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer } from '@react-three/drei'
 import * as THREE from 'three'
-import { SETTINGS, lowerQuality } from '../../lib/quality.js'
+import { SETTINGS, reportFps } from '../../lib/quality.js'
 import { useLabCatalogue } from './geometry.js'
 import { fadeMask, floorTexture, grassTexture, skyTexture } from './textures.js'
 
@@ -34,9 +34,9 @@ function Room({ kind }) {
   )
 }
 
-/** Mesure les images par seconde ; deux mesures basses de suite → un cran de moins. */
+/** Mesure les images par seconde, une fois les shaders compilés. */
 function PerfGuard() {
-  const s = useRef({ t: 0, n: 0, warm: 0, bad: 0 })
+  const s = useRef({ t: 0, n: 0, warm: 0 })
   useFrame((_, dt) => {
     const m = s.current
     if (dt > 0.3) return // onglet en arrière-plan ou scène hors de l'écran
@@ -45,9 +45,9 @@ function PerfGuard() {
     m.t += dt
     m.n++
     if (m.t < 2) return
-    m.bad = m.n / m.t < 34 ? m.bad + 1 : 0
+    const fps = m.n / m.t
     m.t = m.n = 0
-    if (m.bad >= 2) lowerQuality()
+    reportFps(fps)
   })
   return null
 }

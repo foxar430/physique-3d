@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import TPLayout from '../TPLayout.jsx'
 import Plot from '../../components/Plot.jsx'
-import { say, buretteReading, occupant } from '../lab.js'
-import { BURETTE_X, BURETTE_Z } from '../Bench.jsx'
+import { react } from '../chem.js'
+import { call, drain, drip, home, move, place, pour, refill, refillAnim, step, suck } from '../lab.js'
+import { PLATE_Y, SHELF_Y } from '../Bench.jsx'
 
 export const meta = {
   id: 'tp-cinetique',
@@ -20,216 +20,143 @@ export const meta = {
  */
 const C_THIO = 0.02
 const VPREL = 0.01
-const VTOT = 0.1
+const xOf = (ve) => ((C_THIO * ve) / 2) * 10 // mmol dans les 100 mL de mélange
+const fr = (v, d = 2) => v.toFixed(d).replace('.', ',')
+const clock = (t) => (t >= 60 ? `${Math.floor(t / 60)} min${t % 60 ? ' ' + Math.round(t % 60) + ' s' : ''}` : `${Math.round(t)} s`)
 
-const cfg = {
-  burette: true,
-  phmeter: false,
-  shelf: { x: -3.0, z: -1.35, w: 2.9 },
-  rack: { x: 3.1, z: 1.05, w: 1.8 },
-  slots: [
-    { id: 'r', kind: 'bench', x: 1.0, z: 0.75 },
-    { id: 'hot', kind: 'bath', x: 2.1, z: -0.05, T: 40, r: 0.48, label: 'bain-marie 40 °C' },
-    { id: 'b2', kind: 'bench', x: -3.8, z: 0.85 },
-    { id: 'b3', kind: 'bench', x: -3.0, z: 0.85 },
-    { id: 'b4', kind: 'bench', x: -2.2, z: 0.85 },
-    { id: 'ice1', kind: 'ice', x: -1.25, z: 0.95, r: 0.42 },
-    { id: 'ice2', kind: 'ice', x: -0.25, z: 1.05, r: 0.42, label: 'eau glacée' },
-    { id: 'stir', kind: 'stirrer', x: BURETTE_X, z: BURETTE_Z },
-  ],
-  items: [
-    { id: 'ki', kind: 'bottle', label: 'Iodure de potassium', home: [-4.0, -1.3], reagent: { V: 1, T: 20, n: { I_: 0.4 } }, tag: { name: 'Iodure de potassium', formula: 'K⁺ + I⁻', conc: '0,40 mol/L', color: '#e0a000' } },
-    { id: 'pers', kind: 'bottle', label: 'Peroxodisulfate de potassium', home: [-3.0, -1.3], reagent: { V: 1, T: 20, n: { S2O8: 0.04 } }, tag: { name: 'Peroxodisulfate de potassium', formula: '2K⁺ + S₂O₈²⁻', conc: '0,040 mol/L', color: '#7c4dff' } },
-    { id: 'thio', kind: 'bottle', label: 'Thiosulfate de sodium', home: [-2.0, -1.3], reagent: { V: 1, T: 20, n: { S2O3: C_THIO } }, tag: { name: 'Thiosulfate de sodium', formula: '2Na⁺ + S₂O₃²⁻', conc: '0,020 mol/L', color: '#2f9e44' } },
-    { id: 'amidon', kind: 'dropper', label: 'Empois d’amidon', home: [3.2, -1.3], reagent: { V: 0.02, T: 20, n: { AMIDON: 1 } }, species: 'AMIDON', tag: { name: 'Empois d’amidon', formula: 'indicateur du diiode', color: '#5c7cfa' } },
-    { id: 'fer', kind: 'dropper', label: 'Sulfate de fer II', home: [3.85, -1.3], reagent: { V: 0.02, T: 20, n: { Fe: 0.002 } }, species: 'Fe', tag: { name: 'Sulfate de fer II', formula: 'Fe²⁺ (catalyseur)', color: '#a5772d' } },
-    { id: 'epr', kind: 'eprouvette', label: 'Éprouvette 50 mL', cap: 0.05, home: [3.5, 1.05] },
-    { id: 'pip', kind: 'pipette', label: 'Pipette jaugée 10 mL', cap: VPREL, home: [2.6, 1.05] },
-    { id: 'becher', kind: 'beaker', label: 'Bécher réactionnel', cap: 0.25, slot: 'r' },
-    { id: 'e1', kind: 'erlen', label: 'Erlen 1', cap: 0.1, slot: 'b2' },
-    { id: 'e2', kind: 'erlen', label: 'Erlen 2', cap: 0.1, slot: 'b3' },
-    { id: 'e3', kind: 'erlen', label: 'Erlen 3', cap: 0.1, slot: 'b4' },
-  ],
+/** conditions : température, catalyseur, instants des prélèvements (s), fin de l'axe des temps */
+const COND = {
+  normal: { T: 20, times: [180, 480, 960], end: 1200 },
+  chaud: { T: 40, times: [60, 140, 280], end: 360 },
+  fer: { T: 20, fe: true, times: [20, 45, 90], end: 120 },
 }
+
+/** courbe x(t) du modèle : sert de courbe lissée une fois les trois points obtenus */
+function model({ T, fe, end }) {
+  const s = { V: 0.1, T, n: { I_: 0.02, S2O8: 0.002, ...(fe ? { Fe: 1e-6 } : {}) } }
+  const pts = [[0, 0]]
+  let half = null
+  for (let t = 1; t <= end; t++) {
+    react(s, 1)
+    const x = s.n.I2 * 1000
+    if (half == null && x >= 1) half = t
+    if (t % Math.round(end / 60) === 0) pts.push([t, x])
+  }
+  return { pts, half }
+}
+
+function makeDef(key) {
+  const K = COND[key]
+  const M = model(K)
+  const S = { x: 0.35, z: 0.1 }
+  const PLATE = [S.x, PLATE_Y, S.z], ICE = [-1.0, 0.03, 0.6]
+  const hot = K.T > 20
+  const R = [2.0, hot ? 0.05 : 0, 0.45]
+  const near = (l) => ((2 * (l.items.erlen.sol.n.I2 ?? 0) - (l.items.erlen.sol.n.S2O3 ?? 0)) / C_THIO) * 1000
+  const cool = call((l) => Object.assign(l.items.erlen.sol, { T: 2, quenched: true }))
+  const titrate = (k) => ({
+    type: 'titrate', mode: 'color', into: 'erlen', stopLabel: 'C’est décoloré !', near, max: () => 24.9,
+    text: 'Verse le thiosulfate jusqu’à ce que le bleu disparaisse.',
+    why: 'Équivalence : tout le diiode du prélèvement a réagi.',
+    onStop: (l, ve) => l.data.rows.push({ t: K.times[k], ve }),
+  })
+  // 2e et 3e prélèvements : un seul geste enchaîne la trempe, l'amidon et la burette
+  const again = (k) => [
+    { type: 'wait', until: K.times[k], text: 'La réaction continue dans le bécher : il brunit.', button: `Attendre t = ${clock(K.times[k])}` },
+    {
+      text: `Prélèvement n° ${k + 1} : prends 10 mL dans le bécher. La suite s’enchaîne toute seule.`, take: 'pip', to: 'becher', focus: 'erlen', speed: 1.7,
+      why: 'Trempe, amidon, burette remise à zéro : prêt à doser.',
+      run: () => [
+        move('erlen', () => ICE, 0.6, 0.4), call((l) => Object.assign(l.items.erlen, { sol: { V: 0, T: 2, n: {} }, home: ICE })),
+        suck('pip', 'becher'), drain('pip', 'erlen'), cool, home('pip'), place('erlen', PLATE), drip('amidon', 'erlen', 2), home('amidon'), refillAnim(),
+      ],
+    },
+    titrate(k),
+  ]
+  return {
+    data: { rows: [] },
+    burette: { ...S, from: 'thio' },
+    fixtures: { shelf: { x: -2.1, z: -0.7, w: 2.85 }, holders: [[1.2, 0, 0.75]], baths: [{ x: ICE[0], z: ICE[2], r: 0.52, h: 0.34, ice: true }, ...(hot ? [{ x: R[0], z: R[2], r: 0.5, h: 0.36, T: K.T }] : [])] },
+    items: [
+      { id: 'thio', kind: 'bottle', label: 'Thiosulfate de sodium', the: 'le thiosulfate', stock: true, home: [-3.2, SHELF_Y, -0.7], sol: { V: 0.25, T: 20, n: { S2O3: C_THIO * 0.25 } }, tag: { name: 'Thiosulfate', formula: '2 Na⁺ + S₂O₃²⁻', conc: '0,020 mol/L', color: '#2f9e44' } },
+      { id: 'ki', kind: 'bottle', label: 'Iodure de potassium', the: 'l’iodure de potassium', stock: true, home: [-2.55, SHELF_Y, -0.7], sol: { V: 0.25, T: K.T, n: { I_: 0.4 * 0.25 } }, tag: { name: 'Iodure de K', formula: 'K⁺ + I⁻', conc: '0,40 mol/L', color: '#e0a000' } },
+      { id: 'pers', kind: 'bottle', label: 'Peroxodisulfate de potassium', the: 'le peroxodisulfate', stock: true, home: [-1.9, SHELF_Y, -0.7], sol: { V: 0.25, T: K.T, n: { S2O8: 0.04 * 0.25 } }, tag: { name: 'Peroxodisulfate', formula: '2 K⁺ + S₂O₈²⁻', conc: '0,040 mol/L', color: '#7c4dff' } },
+      { id: 'amidon', kind: 'dropper', label: 'Empois d’amidon', the: 'l’amidon', stock: true, home: [-1.3, SHELF_Y, -0.7], sol: { V: 0.02, T: 20, n: { AMIDON: 1 } }, tag: { name: 'Amidon', color: '#5c7cfa' } },
+      ...(K.fe ? [{ id: 'fer', kind: 'dropper', label: 'Ions fer II (catalyseur)', the: 'le catalyseur', stock: true, home: [-0.95, SHELF_Y, -0.7], sol: { V: 0.02, T: 20, n: { Fe: 0.002 } }, tag: { name: 'Fer II', formula: 'catalyseur', color: '#a5772d' } }] : []),
+      { id: 'pip', kind: 'pipette', label: 'Pipette 10 mL', the: 'la pipette', cap: VPREL, home: [1.2, 0.05, 0.75] },
+      { id: 'becher', kind: 'beaker', label: 'Mélange réactionnel', the: 'le bécher', cap: 0.15, home: R, bathT: hot ? K.T : undefined },
+      { id: 'erlen', kind: 'erlen', label: 'Erlenmeyer glacé', the: 'l’erlenmeyer', cap: 0.05, home: ICE },
+    ],
+    steps: [
+      { text: 'Remplis la burette avec le thiosulfate.', why: 'Burette pleine, réglée sur zéro.', take: 'thio', to: 'burette', run: () => [pour('thio', 'burette', 0.025, 2), home('thio')], after: refill },
+      { text: 'Verse 50 mL d’iodure de potassium dans le bécher.', why: 'La dose s’arrête toute seule à 50 mL.', take: 'ki', to: 'becher', run: () => [pour('ki', 'becher', 0.05), home('ki')] },
+      ...(K.fe ? [{ text: 'Ajoute quelques gouttes de catalyseur (ions fer II).', take: 'fer', to: 'becher', run: () => [drip('fer', 'becher'), home('fer')] }] : []),
+      { text: 'Ajoute 50 mL de peroxodisulfate : la réaction démarre.', why: 'Le chronomètre part à t = 0. Il n’avance que quand tu le décides.', take: 'pers', to: 'becher', run: () => [pour('pers', 'becher', 0.05), home('pers')], after: (l) => (l.chrono = l.t) },
+      { type: 'wait', until: K.times[0], text: 'Laisse la réaction se faire : le diiode formé colore le bécher.', button: `Attendre t = ${clock(K.times[0])}` },
+      { text: 'Prélève 10 mL du mélange avec la pipette.', take: 'pip', to: 'becher', run: () => [suck('pip', 'becher'), home('pip')] },
+      { text: 'Vide la pipette dans l’erlenmeyer glacé.', why: 'C’est la trempe : le froid bloque la réaction à cet instant.', take: 'pip', to: 'erlen', run: () => [drain('pip', 'erlen'), cool, home('pip')] },
+      { text: 'Place l’erlenmeyer sous la burette.', take: 'erlen', to: PLATE, toLabel: 'Agitateur', run: () => place('erlen', PLATE) },
+      { text: 'Ajoute 2 gouttes d’amidon : le diiode devient bleu.', take: 'amidon', to: 'erlen', run: () => [drip('amidon', 'erlen', 2), home('amidon')] },
+      titrate(0),
+      ...again(1),
+      ...again(2),
+      { type: 'answer', text: 'Le temps de demi-réaction t½ est l’instant où x = xmax/2 = 1 mmol. Place le trait à cet instant.', symbol: 't½', unit: 's', min: 0, max: K.end, step: K.end / 120 >= 5 ? 5 : 1, start: Math.round(K.end * 0.75), solution: () => M.half, check: (l, v) => ({ ok: Math.abs(v - M.half) < Math.max(3, M.half * 0.1), text: v < M.half ? 'Trop tôt : à cet instant x est encore sous 1 mmol.' : 'Trop tard : x a déjà dépassé 1 mmol.' }) },
+      { type: 'done', text: `Bravo ! t½ ≈ ${M.half} s ${K.fe ? 'avec le catalyseur' : `à ${K.T} °C`}. Change les conditions pour comparer.` },
+    ],
+    hud: (l) => <>Temps : <b>{l.chrono == null ? '–' : clock(l.t - l.chrono)}</b><br />Thiosulfate versé : <b>{fr(l.burette.delivered * 1000)} mL</b></>,
+    chart: (l) => {
+      const { rows } = l.data
+      return (
+        <Plot title="Avancement x en fonction du temps" xLabel="t (s)" yLabel="x (mmol)" xMin={0} xMax={K.end} yMin={0} yMax={2.2}
+          curves={rows.length > 2 ? [{ pts: M.pts, color: '#3e9bff' }] : []}
+          points={rows.map((r) => ({ x: r.t, y: xOf(r.ve), r: 4.5, color: '#d6402f' }))}
+          hlines={[{ v: 2, label: 'xmax', color: '#8a8f98' }, { v: 1, label: 'xmax/2', color: '#e0a000' }]}
+          vlines={step(l).type === 'answer' ? [{ v: l.answer.v, label: 't½', color: '#e0a000' }] : []} />
+      )
+    },
+    table: (l) => l.data.rows.length > 0 && (
+      <table className="chem-table">
+        <thead><tr><th>t (s)</th><th>VE (mL)</th><th>x (mmol)</th></tr></thead>
+        <tbody>{l.data.rows.map((r) => <tr key={r.t}><td>{r.t}</td><td>{fr(r.ve)}</td><td>{fr(xOf(r.ve))}</td></tr>)}</tbody>
+      </table>
+    ),
+  }
+}
+
+const course = (
+  <>
+    <h2>Le cours en bref</h2>
+    <div className="course-grid">
+      <section>
+        <h3>La réaction étudiée</h3>
+        <p className="eq">S₂O₈²⁻ + 2 I⁻ → 2 SO₄²⁻ + I₂</p>
+        <p>Réaction lente et totale. Le diiode formé colore la solution en jaune-brun. On suit sa quantité au cours du temps.</p>
+      </section>
+      <section>
+        <h3>Méthode chimique</h3>
+        <ul>
+          <li>Prélèvement à l’instant t, <b>trempe</b> dans l’eau glacée : dilution et refroidissement bloquent la réaction.</li>
+          <li>Dosage par le thiosulfate : I₂ + 2 S₂O₃²⁻ → 2 I⁻ + S₄O₆²⁻. L’empois d’amidon (bleu avec I₂) rend l’équivalence visible.</li>
+          <li>n(I₂) = C·V<sub>E</sub>/2, et x(t) = n(I₂) formé dans tout le mélange.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>Vitesse et facteurs cinétiques</h3>
+        <p className="eq">v = dx/dt (pente de la tangente)</p>
+        <p>La vitesse diminue au cours du temps (les réactifs s’épuisent). Elle augmente avec la température, la concentration des réactifs et en présence d’un catalyseur (ions Fe²⁺).</p>
+        <p>Temps de demi-réaction t<sub>½</sub> : x(t<sub>½</sub>) = x<sub>max</sub>/2.</p>
+      </section>
+      <section>
+        <h3>À toi de tester</h3>
+        <ul>
+          <li>Choisis « 40 °C » dans les conditions et refais le TP : que devient t<sub>½</sub> ?</li>
+          <li>Choisis « 20 °C + catalyseur » : combien de fois la réaction est-elle plus rapide ?</li>
+        </ul>
+      </section>
+    </div>
+  </>
+)
 
 export default function CinetiqueTP() {
-  const [seed, setSeed] = useState(1)
-  return <Cinetique key={seed} restart={() => setSeed((s) => s + 1)} />
-}
-
-function Cinetique({ restart }) {
-  const [rows, setRows] = useState([]) // { erlen, t, ve }
-  const [prel, setPrel] = useState({}) // erlen → t du prélèvement
-
-  const setupLab = (lab) => {
-    lab.onEvent = (l, ev) => {
-      const bec = l.items.becher
-      if (ev.type === 'poured' && ev.to === 'becher' && !l.chrono.on && (bec.sol.n.S2O8 ?? 0) > 0 && (bec.sol.n.I_ ?? 0) > 0) {
-        l.chrono.on = true
-        l.chrono.t0 = l.t
-        say(l, 'Les deux réactifs sont mélangés : le chronomètre démarre (t = 0).', 'ok')
-      }
-      if (ev.type === 'poured' && ev.from === 'thio' && ev.to !== 'burette') say(l, 'Le thiosulfate se verse avec la burette (dosage).', 'warn')
-      if (ev.type === 'filled' && ev.what === 'pip' && ev.from === 'becher') {
-        l.lastPrel = l.chrono.on ? l.t - l.chrono.t0 : 0
-        say(l, `Prélèvement de 10 mL à t = ${Math.round(l.lastPrel)} s. Verse-le vite dans un erlenmeyer placé dans l’eau glacée.`, 'ok')
-      }
-      if (ev.type === 'pipetteEmptied' && /^e\d/.test(ev.into)) {
-        const e = l.items[ev.into]
-        if (!e.sol.quenched) say(l, 'Attention : cet erlenmeyer n’est pas dans l’eau glacée, la réaction continue !', 'warn')
-        setPrel((p) => ({ ...p, [ev.into]: l.lastPrel ?? 0 }))
-      }
-      if (ev.type === 'drop' && ev.species === 'Fe' && ev.to === 'becher') say(l, 'Catalyseur ajouté : la réaction sera plus rapide.', 'ok')
-    }
-    say(lab, 'Mesure 50 mL de KI avec l’éprouvette (tiens-la au-dessus du flacon), puis verse-la dans le bécher.')
-  }
-
-  const steps = (lab) => {
-    const bec = lab.items.becher
-    const b = lab.burette
-    const both = lab.chrono.on
-    const titrated = rows.length
-    return [
-      { text: 'Verser 50 mL de KI (éprouvette) dans le bécher réactionnel.', done: (bec.sol.n.I_ ?? 0) + (bec.sol.n.I2 ?? 0) * 2 > 0.015 },
-      { text: 'Ajouter 50 mL de K₂S₂O₈ : le chronomètre démarre.', done: both },
-      { text: 'Remplir la burette de thiosulfate et ajuster le zéro.', done: b.filledWith === 'thio' && b.zeroed },
-      { text: 'Placer un erlenmeyer dans l’eau glacée.', done: Object.values(lab.items).some((o) => o.kind === 'erlen' && o.sol.quenched) || ['ice1', 'ice2'].some((s) => occupant(lab, s)) },
-      { text: 'Prélever 10 mL du mélange à la pipette et les verser dans l’erlenmeyer glacé (trempe).', done: Object.keys(prel).length > 0 },
-      { text: 'Poser l’erlenmeyer sous la burette, ajouter de l’empois d’amidon (bleu), doser jusqu’à décoloration.', done: titrated > 0 },
-      { text: 'Recommencer à d’autres instants : au moins 3 prélèvements dosés.', done: titrated >= 3 },
-      { text: 'Tracer x = f(t) et en déduire le temps de demi-réaction.', done: titrated >= 3 },
-    ]
-  }
-
-  const tools = (lab, refresh) => {
-    const under = occupant(lab, 'stir')
-    const ve = lab.burette.zeroed ? buretteReading(lab) : null
-    return (
-      <>
-        <h2>Dosage en cours</h2>
-        <p className="formula">
-          Sous la burette : <b>{under ? under.label : '—'}</b>
-          {under && prel[under.id] != null && <> (prélevé à t = {Math.round(prel[under.id])} s)</>}
-          <br />V<sub>thiosulfate</sub> versé = <b>{ve == null ? '— (ajuste le zéro)' : ve.toFixed(2) + ' mL'}</b>
-        </p>
-        <button
-          className="switch-btn"
-          onClick={() => {
-            if (!under || prel[under.id] == null) return say(lab, 'Place sous la burette un erlenmeyer contenant un prélèvement.', 'warn'), refresh()
-            if (ve == null) return say(lab, 'Ajuste d’abord le zéro de la burette.', 'warn'), refresh()
-            if ((under.sol.n.I2 ?? 0) / under.sol.V > 2e-6) say(lab, 'La solution est encore bleue : l’équivalence n’est pas atteinte.', 'warn')
-            setRows((r) => [...r.filter((x) => x.erlen !== under.id), { erlen: under.id, t: prel[under.id], ve }].sort((a, b) => a.t - b.t))
-            say(lab, `Équivalence notée : VE = ${ve.toFixed(2)} mL. Vide l’erlenmeyer (remets-le) pour le réutiliser, puis réajuste le zéro.`, 'ok')
-            refresh()
-          }}
-        >
-          Noter V<sub>E</sub> (décoloration)
-        </button>
-        <button
-          className="link"
-          onClick={() => {
-            if (!under) return
-            under.sol = { V: 0, T: 2, n: {}, quenched: true }
-            setPrel((p) => {
-              const q = { ...p }
-              delete q[under.id]
-              return q
-            })
-            refresh()
-          }}
-        >
-          Vider et rincer l’erlenmeyer sous la burette
-        </button>
-        <button className="link" onClick={restart}>Recommencer le TP</button>
-      </>
-    )
-  }
-
-  const xOf = (ve) => ((C_THIO * ve * 1e-3) / 2) * (VTOT / VPREL) * 1000 // mmol dans tout le mélange
-
-  const notebook = () => (
-    <div className="notebook">
-      <b>Cahier de mesures</b>
-      {rows.length === 0 ? (
-        <p className="small muted">Aucun dosage noté.</p>
-      ) : (
-        <table>
-          <thead><tr><th>t (s)</th><th>V<sub>E</sub> (mL)</th><th>n(I₂) prélevé (mmol)</th><th>x (mmol)</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.erlen + r.t}>
-                <td>{Math.round(r.t)}</td>
-                <td>{r.ve.toFixed(2)}</td>
-                <td>{((C_THIO * r.ve) / 2).toFixed(3)}</td>
-                <td>{xOf(r.ve).toFixed(3)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p className="small muted">n(I₂) = C·V<sub>E</sub>/2 dans 10 mL ; x = 10 × n(I₂) pour les 100 mL du mélange. x<sub>max</sub> = 2,0 mmol.</p>
-    </div>
-  )
-
-  const charts = () => (
-    <Plot
-      title="Avancement x = f(t)"
-      xLabel="t (s)"
-      yLabel="x (mmol)"
-      xMin={0}
-      xMax={Math.max(900, ...rows.map((r) => r.t * 1.1))}
-      yMin={0}
-      yMax={2.2}
-      curves={rows.length > 1 ? [{ pts: [[0, 0], ...rows.map((r) => [r.t, xOf(r.ve)])], color: '#3e9bff' }] : []}
-      points={rows.map((r) => ({ x: r.t, y: xOf(r.ve), r: 4 }))}
-      hlines={[{ v: 2, label: 'xmax', color: '#8a8f98' }, { v: 1, label: 'xmax/2', color: '#e0a000' }]}
-    />
-  )
-
-  return (
-    <TPLayout
-      meta={meta}
-      cfg={cfg}
-      setupLab={setupLab}
-      steps={steps}
-      tools={tools}
-      notebook={notebook}
-      charts={charts}
-      timeSpeeds
-      course={
-        <>
-          <h2>Le cours en bref</h2>
-          <div className="course-grid">
-            <section>
-              <h3>La réaction étudiée</h3>
-              <p className="eq">S₂O₈²⁻ + 2 I⁻ → 2 SO₄²⁻ + I₂</p>
-              <p>Réaction lente et totale. Le diiode formé colore la solution en jaune-brun. On suit sa quantité au cours du temps.</p>
-            </section>
-            <section>
-              <h3>Méthode chimique</h3>
-              <ul>
-                <li>Prélèvement à l’instant t, <b>trempe</b> dans l’eau glacée : dilution et refroidissement bloquent la réaction.</li>
-                <li>Dosage par le thiosulfate : I₂ + 2 S₂O₃²⁻ → 2 I⁻ + S₄O₆²⁻. L’empois d’amidon (bleu avec I₂) rend l’équivalence visible.</li>
-                <li>n(I₂) = C·V<sub>E</sub>/2, et x(t) = n(I₂) formé dans tout le mélange.</li>
-              </ul>
-            </section>
-            <section>
-              <h3>Vitesse et facteurs cinétiques</h3>
-              <p className="eq">v = dx/dt (pente de la tangente)</p>
-              <p>La vitesse diminue au cours du temps (les réactifs s’épuisent). Elle augmente avec la température, la concentration des réactifs et en présence d’un catalyseur (ions Fe²⁺).</p>
-              <p>Temps de demi-réaction t<sub>½</sub> : x(t<sub>½</sub>) = x<sub>max</sub>/2.</p>
-            </section>
-            <section>
-              <h3>À toi de tester</h3>
-              <ul>
-                <li>Refais le TP avec le bécher dans le bain-marie à 40 °C.</li>
-                <li>Ajoute quelques gouttes de Fe²⁺ avant le persulfate : que devient t<sub>½</sub> ?</li>
-                <li>Utilise la vitesse ×10 pour ne pas attendre trop longtemps.</li>
-              </ul>
-            </section>
-          </div>
-        </>
-      }
-    />
-  )
+  return <TPLayout meta={meta} makeDef={makeDef} course={course} variantTitle="Conditions" variants={[{ id: 'normal', label: '20 °C' }, { id: 'chaud', label: '40 °C' }, { id: 'fer', label: '20 °C + catalyseur' }]} />
 }

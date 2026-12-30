@@ -1,322 +1,415 @@
-import { EMPTY, clone, take, mix, react, pH } from './chem.js'
+import { EMPTY, clone, take, mix, react, pH, color } from './chem.js'
+import { VESSELS, BURETTE, surface } from './vessels.js'
 
 /**
- * Logique de la paillasse (sans React) : objets, emplacements, transvasements.
+ * Paillasse guidée (sans React). Un TP est une suite d'étapes ; à chaque instant, une seule action est attendue.
  *
- * Objet : { id, kind, label, cap (L), sol, slot, home, held, ... }
- *  kind : 'beaker' | 'erlen' | 'tube' (récipients posables)
- *         'bottle' (flacon de réactif, inépuisable) | 'dropper' (flacon compte-gouttes d'indicateur)
- *         'pipette' (pipette jaugée) | 'eprouvette' (éprouvette graduée) | 'probe' (sonde du pH-mètre)
- * Emplacements (slots) : { id, x, z, kind: 'bench' | 'stirrer' | 'ice' | 'bath', label }
+ * Étape « geste » : { text, why, take, to, run(lab) → segments }  — glisser `take` vers `to` (ou cliquer dessus)
+ * Étape « wait »  : { type:'wait', until (s) }                    — avancer le temps
+ * Étape « titrate » : { type:'titrate', into, mode:'curve'|'color', near(lab) → mL restant avant VE, max(lab) }
+ * Étape « answer » : { type:'answer', min, max, step, unit, solution(lab), check(lab, v) }
+ * Un segment = { d (s), start, step(p 0→1), end }. Toutes les positions sont celles du fond de l'objet.
  */
 
-export const POUR_RATE = 0.006 // L/s (6 mL/s) en versant à la main
-export const PIPETTE_RATE = 0.004
-export const DROP = 0.00005 // 0,05 mL par goutte
-export const BURETTE_RATE = 0.0004 // L/s, robinet grand ouvert
+export const DROP = 0.00005 // 0,05 mL
 
-export function createLab(cfg) {
+export function createLab(def) {
   const lab = {
-    t: 0, // temps simulé (s)
-    items: {},
-    slots: cfg.slots,
-    burette: cfg.burette ? { sol: EMPTY(), cap: 0.025, open: false, delivered: 0, filledWith: null, zeroed: false } : null,
-    stirring: false,
-    chrono: { on: false, t0: 0 },
-    held: null,
-    hover: null, // cible survolée pendant un déplacement
-    pour: null, // { from, to, mode }
-    events: [],
-    log: [], // messages affichés à l'élève
-    version: 0,
+    t: 0, version: 0, items: {}, def, steps: def.steps, i: 0,
+    burette: def.burette ? { cap: 0.025, delivered: 0, sol: EMPTY(), x: 0, z: 0, ...def.burette } : null,
+    stirring: false, chrono: null, held: null, act: null, wait: null, titr: null,
+    stream: null, drops: [], toast: null, data: structuredClone(def.data ?? {}), history: [],
   }
-  for (const it of cfg.items) {
-    lab.items[it.id] = {
-      held: false,
-      sol: it.reagent ? clone(it.reagent) : EMPTY(),
-      cap: 0.25,
-      pos: [0, 0, 0],
-      ...it,
-    }
-    const o = lab.items[it.id]
-    if (o.slot) placeOn(lab, o, o.slot)
-    else o.pos = [o.home[0], 0, o.home[1]]
+  for (const it of def.items) {
+    const o = { cap: 0.25, tilt: 0, ...it, sol: it.sol ? clone(it.sol) : EMPTY(), home: [...it.home], pos: [...it.home] }
+    lab.items[it.id] = o
   }
+  enter(lab)
   return lab
 }
 
-export const slotOf = (lab, id) => lab.slots.find((s) => s.id === id)
-export const occupant = (lab, slotId) => Object.values(lab.items).find((o) => o.slot === slotId && !o.held)
-export const isContainer = (o) => o && (o.kind === 'beaker' || o.kind === 'erlen' || o.kind === 'tube')
-
-function placeOn(lab, o, slotId) {
-  const s = slotOf(lab, slotId)
-  o.slot = slotId
-  o.pos = [s.x, s.kind === 'ice' || s.kind === 'bath' ? 0.12 : s.kind === 'stirrer' ? 0.18 : 0, s.z]
-  if (s.kind === 'ice') o.sol.T = 2
-  if (s.kind === 'bath') o.sol.T = s.T ?? lab.bathT ?? 60
-  if (s.kind === 'ice' && isContainer(o)) o.sol.quenched = true
-  if (s.kind === 'ice' && isContainer(o)) o.coldSince = lab.t
-}
-
-export function emit(lab, type, data = {}) {
-  const ev = { type, t: lab.t, ...data }
-  lab.events.push(ev)
-  lab.version++
-  lab.onEvent?.(lab, ev)
-}
-export function say(lab, text, level = 'info') {
-  if (lab.log[0]?.text === text) return
-  lab.log.unshift({ text, level, id: Math.random() })
-  if (lab.log.length > 4) lab.log.pop()
+export const step = (lab) => lab.steps[lab.i]
+export const say = (lab, text, level = 'ok') => {
+  lab.toast = { text, level, id: Math.random(), until: performance.now() + (level === 'ok' ? 4500 : 5500) }
   lab.version++
 }
 
-/* ----------------------------- prise / dépôt ----------------------------- */
+function enter(lab) {
+  const s = step(lab)
+  s?.enter?.(lab)
+  const { i, t, chrono, stirring, items, burette, data } = lab
+  lab.history.push(structuredClone({ i, t, chrono, stirring, items, burette, data }))
+  lab.titr = s?.type === 'titrate' ? { open: false, auto: false, snap: clone(lab.items[s.into].sol), over: false } : null
+  if (s?.type === 'answer') lab.answer = { v: s.start ?? (s.min + s.max) / 2, verdict: null }
+  lab.version++
+}
+/** revient au début de l'étape précédente (objets, volumes et mesures compris) */
+export function undo(lab) {
+  if (lab.history.length < 2) return
+  lab.history.pop()
+  const h = structuredClone(lab.history.pop())
+  for (const id in h.items) {
+    const o = lab.items[id]
+    for (const k in o) if (!(k in h.items[id])) delete o[k]
+    Object.assign(o, h.items[id])
+  }
+  Object.assign(lab.burette, h.burette)
+  Object.assign(lab, { i: h.i, t: h.t, chrono: h.chrono, stirring: h.stirring, data: h.data, held: null, act: null, wait: null, stream: null, drops: [], toast: null })
+  enter(lab)
+}
+export function next(lab) {
+  const s = step(lab)
+  s?.after?.(lab)
+  if (s?.why) say(lab, s.why)
+  if (lab.i < lab.steps.length - 1) lab.i++
+  enter(lab)
+}
+
+/* ------------------------------ prise en main ------------------------------ */
+
+/** point visé d'une cible : bord supérieur */
+export function targetPoint(lab, to) {
+  if (to === 'burette') return [lab.burette.x, BURETTE.top, lab.burette.z]
+  if (Array.isArray(to)) return [to[0], to[1] + 0.3, to[2]]
+  const o = lab.items[to]
+  return [o.pos[0], o.pos[1] + VESSELS[o.kind].h * 0.9, o.pos[2]]
+}
+export const isGesture = (s) => !!s?.run
 
 export function grab(lab, id) {
-  const o = lab.items[id]
-  if (!o) return
-  o.held = true
+  if (lab.act || lab.wait) return false
+  const s = step(lab)
+  if (!isGesture(s) || s.take !== id) {
+    const o = lab.items[id]
+    o.shake = 0.4
+    if (isGesture(s)) say(lab, `Pas maintenant : prends d’abord ${lab.items[s.take].the}.`, 'warn')
+    return false
+  }
   lab.held = id
-  if (o.kind === 'probe' && o.inside) o.inside = null
+  lab.items[id].goal = [...lab.items[id].pos]
   lab.version++
+  return true
 }
-
-/** l'objet tenu `o` peut-il agir sur `t` (verser dedans, s'y remplir) ? */
-export function canTarget(o, t) {
-  if (!o || !t || t.id === o.id || t.held) return false
-  const emptyTool = (o.kind === 'pipette' || o.kind === 'eprouvette') && o.sol.V < 1e-7
-  if (emptyTool) {
-    // l'éprouvette se remplit au flacon ; la pipette au flacon ou dans un récipient (prélèvement),
-    // mais pas dans le récipient où elle vient d'être vidée
-    if (t.kind === 'bottle') return true
-    return o.kind === 'pipette' && isContainer(t) && t.id !== o.justEmptied
-  }
-  return isContainer(t)
-}
-export const canFillBurette = (lab, o) => !!lab.burette && o?.kind === 'bottle'
-
-/**
- * Déplacement de l'objet tenu.
- *  x, z : point de la paillasse sous la souris ; ray : rayon de la souris (pour viser l'objet à l'écran) ;
- *  client : position de la souris en pixels (verrouillage de la cible pendant qu'on verse).
- */
-export function moveHeld(lab, x, z, ray, client) {
-  const o = lab.items[lab.held]
-  if (!o) return
-  o.pos = [x, 0.9, z]
-  // cible verrouillée : on la garde tant que la souris ne s'éloigne pas (le zoom ne la fait pas perdre)
-  if (lab.lock && client && Math.hypot(client.x - lab.lock.x, client.y - lab.lock.y) < 110) return
-  const best = findTarget(lab, o, x, z, ray)
-  if (best !== lab.hover) o.pourT = 0
-  lab.hover = best
-  lab.lock = best && client ? { id: best, x: client.x, y: client.y } : null
-}
-
-/** cible visée : le récipient (ou flacon, ou burette) le plus proche du rayon de la souris */
-function findTarget(lab, o, x, z, ray) {
-  const top = (t) => [t.pos[0], (lab.topOf ? lab.topOf(t) : 0.6) * 0.75, t.pos[2]]
-  const dist = (p) => (ray ? ray.distanceToPoint({ x: p[0], y: p[1], z: p[2] }) : Math.hypot(p[0] - x, p[2] - z))
-  let best = null
-  let bd = 0.6
-  for (const t of Object.values(lab.items)) {
-    if (!canTarget(o, t)) continue
-    const d = dist(top(t))
-    if (d < bd) {
-      bd = d
-      best = t.id
-    }
-  }
-  if (canFillBurette(lab, o)) {
-    const b = lab.buretteTop ?? [0, 0]
-    const d = dist([b[0], 2.3, b[1]])
-    if (d < Math.max(bd, 0.6)) best = 'burette'
-  }
-  return best
-}
-
-export function release(lab) {
+/** lâché loin de la cible : l'objet retourne à sa place, sans rien casser */
+export function drop(lab) {
   const o = lab.items[lab.held]
   lab.held = null
-  lab.pour = null
-  if (!o) return
-  o.held = false
-  o.justEmptied = null
-  o.pourT = 0
-  const tgt = lab.hover
-  lab.hover = null
-  lab.lock = null
-  if (isContainer(o)) {
-    // poser sur l'emplacement libre le plus proche
-    let best = null
-    let bd = 0.7
-    for (const s of lab.slots) {
-      if (occupant(lab, s.id)) continue
-      const d = Math.hypot(s.x - o.pos[0], s.z - o.pos[2])
-      if (d < bd) {
-        bd = d
-        best = s.id
-      }
-    }
-    placeOn(lab, o, best ?? o.slot)
-    if (best && slotOf(lab, best).kind === 'stirrer') emit(lab, 'placeStirrer', { id: o.id })
-    if (best && slotOf(lab, best).kind === 'ice') emit(lab, 'quench', { id: o.id })
-    if (best && slotOf(lab, best).kind === 'bath') emit(lab, 'bath', { id: o.id })
-  } else if (o.kind === 'probe' && tgt && isContainer(lab.items[tgt])) {
-    o.inside = tgt
-    emit(lab, 'probeIn', { id: tgt })
-  } else {
-    o.pos = [o.home[0], 0, o.home[1]]
+  if (o) lab.act = { segs: [move(o.id, () => o.home, 0.4)], i: 0, t: 0, back: true }
+  lab.version++
+}
+/** exécute le geste de l'étape en cours */
+export function perform(lab) {
+  const s = step(lab)
+  if (lab.act || lab.wait) return
+  lab.held = null
+  if (isGesture(s)) lab.act = { segs: s.run(lab).flat(9), i: 0, t: 0, speed: s.speed ?? 1 }
+  else if (s.type === 'wait') {
+    const from = lab.t
+    lab.wait = { from, to: lab.chrono + s.until, el: 0, dur: 3.2 }
+  } else if (s.type === 'titrate') lab.titr.auto = lab.titr.open = true
+  else if (s.type === 'answer') {
+    lab.answer = { v: Math.round(s.solution(lab) / s.step) * s.step, verdict: null }
   }
   lab.version++
 }
 
-/* ----------------------------- transvasements ----------------------------- */
+/* --------------------------------- segments --------------------------------- */
 
-/** débit progressif : on commence doucement (≈ 2 mL/s), puis le débit monte en 1,5 s */
-const ramp = (o, dt) => {
-  o.pourT = (o.pourT ?? 0) + dt
-  return 0.3 + 0.7 * Math.min(1, o.pourT / 1.5)
+const ease = (p) => p * p * (3 - 2 * p)
+const lerp3 = (a, b, p) => a.map((x, i) => x + (b[i] - x) * p)
+
+/** déplacement en cloche jusqu'à to() ; redresse l'objet */
+export const move = (id, to, d = 0.6, lift = 0) => ({
+  d,
+  start(l) { this.a = [...l.items[id].pos]; this.b = to(l); this.t0 = l.items[id].tilt; this.h = lift || Math.min(0.5, Math.hypot(this.b[0] - this.a[0], this.b[2] - this.a[2]) * 0.25) },
+  step(l, p) {
+    const o = l.items[id], q = ease(p)
+    o.pos = lerp3(this.a, this.b, q)
+    o.pos[1] += this.h * 4 * q * (1 - q)
+    o.tilt = this.t0 * (1 - q)
+  },
+})
+export const home = (id, d = 0.6) => move(id, (l) => l.items[id].home, d)
+export const call = (fn) => ({ d: 0, end: fn })
+export const pause = (d) => ({ d })
+
+/** position telle que le bec soit juste au-dessus de la cible, pour l'inclinaison th */
+function pourPose(o, tgt, th) {
+  const v = VESSELS[o.kind]
+  const c = Math.cos(th), s = Math.sin(th)
+  return [tgt[0] - 0.03 - (v.spout * c + v.h * s), tgt[1] + 0.13 - (-v.spout * s + v.h * c), tgt[2]]
 }
-
-/** appelé à chaque image pendant qu'on tient un objet au-dessus d'une cible */
-export function pourStep(lab, dt) {
-  const o = lab.items[lab.held]
-  const tid = lab.hover
-  if (!o || !tid) {
-    lab.pour = null
-    return
-  }
-  const t = tid === 'burette' ? null : lab.items[tid]
-  // pipette / éprouvette au-dessus d'un flacon ou d'un récipient : prélèvement
-  if ((o.kind === 'pipette' || o.kind === 'eprouvette') && o.sol.V < 1e-7 && t && (t.kind === 'bottle' || isContainer(t))) {
-    lab.pour = { from: t.id, to: o.id, mode: 'fill' }
-    const want = o.kind === 'pipette' ? o.cap : Math.min(o.cap, (o.target ?? o.cap))
-    const rate = o.kind === 'pipette' ? PIPETTE_RATE : POUR_RATE
-    const v = Math.min(rate * dt, want - (o.filling ?? 0))
-    if (t.kind !== 'bottle' && t.sol.V < v) return say(lab, `${t.label} ne contient plus assez de liquide.`, 'warn')
-    o.filling = (o.filling ?? 0) + v
-    lab.version++
-    if (o.filling >= want - 1e-9) {
-      const src = t.kind === 'bottle' ? { ...clone(t.sol), V: t.sol.V } : t.sol
-      const { out, rest } = take(t.kind === 'bottle' ? scaleTo(src, want) : src, want)
-      o.sol = t.kind === 'bottle' ? scaleTo(t.sol, want) : out
-      if (t.kind !== 'bottle') t.sol = rest
-      o.filling = 0
-      o.from = t.label
-      emit(lab, 'filled', { what: o.id, from: t.id, V: want })
-      say(lab, `${o.label} remplie : ${(want * 1000).toFixed(1)} mL de ${t.label}.`)
-    }
-    return
-  }
-  // flacon au-dessus de la burette : remplissage
-  if (tid === 'burette' && o.kind === 'bottle') {
-    const b = lab.burette
-    lab.pour = { from: o.id, to: 'burette', mode: 'pour' }
-    if (b.filledWith && b.filledWith !== o.id) return say(lab, 'La burette contient déjà une autre solution : vide-la et rince-la d’abord.', 'warn')
-    const v = Math.min(POUR_RATE * ramp(o, dt) * dt, b.cap + 0.002 - b.sol.V)
-    if (v <= 0) return
-    b.sol = mix(b.sol, scaleTo(o.sol, v))
-    b.filledWith = o.id
-    b.zeroed = false
-    lab.version++
-    return
-  }
-  if (!t || !isContainer(t)) return
-  // compte-gouttes : quelques gouttes d'indicateur
-  if (o.kind === 'dropper') {
-    o.acc = (o.acc ?? 0) + dt
-    lab.pour = { from: o.id, to: t.id, mode: 'drops' }
-    if (o.acc > 0.45) {
-      o.acc = 0
-      t.sol = mix(t.sol, scaleTo(o.sol, DROP))
-      emit(lab, 'drop', { from: o.id, to: t.id, species: o.species })
-    }
-    return
-  }
-  // versement : flacon, éprouvette, pipette (pleine), récipient
-  const src = o.kind === 'bottle' ? null : o.sol
-  if (src && src.V < 1e-7) return
-  const rate = o.kind === 'pipette' ? PIPETTE_RATE : POUR_RATE * ramp(o, dt)
-  let v = rate * dt
-  if (src) v = Math.min(v, src.V)
-  if (t.sol.V + v > t.cap) {
-    v = Math.max(0, t.cap - t.sol.V)
-    if (v === 0) return say(lab, `${t.label} est plein !`, 'warn')
-  }
-  lab.pour = { from: o.id, to: t.id, mode: 'pour' }
-  if (o.kind === 'bottle') t.sol = mix(t.sol, scaleTo(o.sol, v))
+const rim = (l, to) => {
+  if (to === 'burette') return [l.burette.x, BURETTE.top, l.burette.z]
+  const o = l.items[to]
+  return [o.pos[0], o.pos[1] + VESSELS[o.kind].h, o.pos[2]]
+}
+/** transvase le volume dv (L) */
+function transfer(l, from, to, dv) {
+  const a = l.items[from]
+  let out
+  if (a.stock) out = portion(a.sol, dv)
   else {
-    const { out, rest } = take(src, v)
-    o.sol = rest
-    t.sol = mix(t.sol, out)
-    if ((o.kind === 'pipette' || o.kind === 'eprouvette') && rest.V < 1e-7) {
-      o.justEmptied = t.id
-      lab.hover = null
-      if (o.kind === 'pipette') emit(lab, 'pipetteEmptied', { into: t.id, V: o.cap })
-    }
+    const r = take(a.sol, dv)
+    out = r.out
+    a.sol = r.rest
+    if (a.sol.V < 1e-8) a.sol = EMPTY()
   }
-  emit(lab, 'poured', { from: o.id, to: t.id, V: v })
+  if (to === 'burette') l.burette.sol = mix(l.burette.sol, out)
+  else l.items[to].sol = mix(l.items[to].sol, out)
 }
-
 /** copie d'un réactif ramenée au volume v (concentrations inchangées) */
-export function scaleTo(sol, v) {
-  const f = sol.V > 0 ? v / sol.V : 0
-  const out = { V: v, T: sol.T, n: {} }
-  for (const [k, x] of Object.entries(sol.n)) out.n[k] = x * f
-  return out
+export function portion(sol, v) {
+  const f = v / sol.V
+  const n = {}
+  for (const k in sol.n) n[k] = sol.n[k] * f
+  return { V: v, T: sol.T, n }
+}
+const rgbOf = (sol) => color(sol.V > 1e-7 ? sol : { V: 1, n: {} })
+function flowTo(l, from, to, x, y, z) {
+  const s = l.items[from].sol
+  l.stream = { x, y, z, y1: levelY(l, to), c: rgbOf(s) }
+}
+export function levelY(l, to) {
+  if (to === 'burette') return BURETTE.bottom + (l.burette.sol.V / l.burette.cap) * BURETTE.H
+  const o = l.items[to]
+  return o.pos[1] + surface(o.kind, o.sol.V / o.cap).y
 }
 
-/* ----------------------------- burette ----------------------------- */
+/** verser V litres (tout si V est omis) de `from` dans `to`, puis se redresser */
+export function pour(from, to, V, d = 1.6) {
+  const lean = (a, b, dur) => ({
+    d: dur,
+    start(l) { this.tgt = rim(l, to); this.a = [...l.items[from].pos]; this.t0 = l.items[from].tilt },
+    step(l, p) {
+      const o = l.items[from]
+      const q = ease(p)
+      const th = a(o) + (b(o) - a(o)) * q
+      const pose = pourPose(o, this.tgt, th)
+      // première phase : on rejoint la pose en douceur
+      o.pos = a(o) === 0 ? lerp3(this.a, pose, Math.min(1, q * 1.6)) : pose
+      o.tilt = th
+    },
+  })
+  const full = (o) => VESSELS[o.kind].tilt
+  return [
+    move(from, (l) => pourPose(l.items[from], rim(l, to), 0), 0.55),
+    lean(() => 0, full, 0.45),
+    {
+      d,
+      start(l) { this.V = V ?? l.items[from].sol.V; this.p = 0; this.tgt = rim(l, to) },
+      step(l, p) {
+        const o = l.items[from]
+        transfer(l, from, to, this.V * (p - this.p))
+        this.p = p
+        o.tilt = full(o) + (o.stock ? 0 : 0.25 * p)
+        o.pos = pourPose(o, this.tgt, o.tilt)
+        if (o.sol.V > 1e-7) flowTo(l, from, to, this.tgt[0] - 0.02, this.tgt[1] + 0.13, this.tgt[2])
+      },
+      end(l) { l.stream = null },
+    },
+    lean((o) => o.tilt, () => 0.001, 0.4),
+  ]
+}
 
-export function buretteDeliver(lab, v) {
+/** remplir une pipette (ou une éprouvette posée sous le flacon) : V = capacité */
+export function suck(tool, from, d = 1.3) {
+  const over = (l, dy) => { const r = rim(l, from); return [r[0], r[1] + dy, r[2]] }
+  return [
+    move(tool, (l) => over(l, 0.12), 0.55),
+    move(tool, (l) => [over(l, 0)[0], l.items[from].pos[1] + 0.06, over(l, 0)[2]], 0.4, 1e-6),
+    {
+      d,
+      start() { this.p = 0 },
+      step(l, p) { transfer(l, from, tool, l.items[tool].cap * (p - this.p)); this.p = p },
+    },
+    move(tool, (l) => over(l, 0.15), 0.4, 1e-6),
+  ]
+}
+/** vider la pipette dans un récipient */
+export function drain(tool, to, d = 1.3) {
+  return [
+    move(tool, (l) => { const r = rim(l, to); return [r[0], r[1] - 0.06, r[2]] }, 0.6, 0.45),
+    {
+      d,
+      start(l) { this.V = l.items[tool].sol.V; this.p = 0 },
+      step(l, p) {
+        const o = l.items[tool]
+        transfer(l, tool, to, this.V * (p - this.p))
+        this.p = p
+        if (o.sol.V > 1e-7) flowTo(l, tool, to, o.pos[0], o.pos[1], o.pos[2])
+      },
+      end(l) { l.stream = null },
+    },
+    move(tool, (l) => { const r = rim(l, to); return [r[0], r[1] + 0.15, r[2]] }, 0.25, 1e-6),
+  ]
+}
+/** n gouttes d'un flacon compte-gouttes */
+export function drip(from, to, n = 3) {
+  const pose = (l) => {
+    const r = rim(l, to), v = VESSELS.dropper, th = v.tilt
+    return [r[0] - v.h * Math.sin(th), r[1] + 0.12 - v.h * Math.cos(th), r[2]]
+  }
+  return [
+    move(from, (l) => { const p = pose(l); return [p[0], p[1] + 0.1, p[2]] }, 0.6),
+    { d: 0.4, start(l) { this.a = [...l.items[from].pos]; this.b = pose(l) }, step(l, p) { const o = l.items[from]; o.tilt = VESSELS.dropper.tilt * ease(p); o.pos = lerp3(this.a, this.b, ease(p)) } },
+    ...Array.from({ length: n }, () => ({
+      d: 0.4,
+      start(l) {
+        const r = rim(l, to)
+        addDrop(l, r[0], r[1] + 0.1, r[2], levelY(l, to), rgbOf(l.items[from].sol))
+      },
+      end(l) { l.items[to].sol = mix(l.items[to].sol, portion(l.items[from].sol, DROP)) },
+    })),
+  ]
+}
+function addDrop(l, x, y, z, y1, c) {
+  l.drops.push({ x, y, z, y1, c, v: 0 })
+  if (l.drops.length > 8) l.drops.shift()
+}
+/** poser un objet à un nouvel endroit, qui devient sa place */
+export const place = (id, spot, d = 0.8) => [move(id, () => spot, d, 0.45), call((l) => { l.items[id].home = [...spot] })]
+
+/* --------------------------------- burette --------------------------------- */
+
+/** la burette se remplit de nouveau jusqu'au zéro */
+export const refillAnim = () => ({
+  d: 0.7,
+  start(l) { this.v0 = l.burette.sol.V },
+  step(l, p) { const b = l.burette; b.sol = portion(l.items[b.from].sol, this.v0 + (b.cap - this.v0) * p); b.delivered = b.cap - b.sol.V },
+  end: refill,
+})
+
+export function refill(lab) {
   const b = lab.burette
-  if (!b) return
+  b.sol = portion(lab.items[b.from].sol, b.cap)
+  b.delivered = 0
+}
+function deliver(lab, into, v) {
+  const b = lab.burette
   v = Math.min(v, b.sol.V)
-  if (v <= 0) return say(lab, 'La burette est vide.', 'warn')
-  if (!b.zeroed) say(lab, 'Pense à ajuster le zéro de la burette avant de commencer.', 'warn')
+  if (v <= 0) return
   const { out, rest } = take(b.sol, v)
   b.sol = rest
   b.delivered += v
-  const under = occupant(lab, lab.slots.find((s) => s.kind === 'stirrer')?.id)
-  if (under) {
-    under.sol = mix(under.sol, out)
-    emit(lab, 'burette', { to: under.id, V: v })
-  } else say(lab, 'Aucun récipient sous la burette : la solution coule sur la paillasse !', 'warn')
+  const o = lab.items[into]
+  o.sol = mix(o.sol, out)
   lab.version++
 }
-
-export function buretteZero(lab) {
-  const b = lab.burette
-  if (!b || b.sol.V < 0.001) return say(lab, 'Remplis d’abord la burette.', 'warn')
-  if (b.sol.V < b.cap - 1e-6) return say(lab, 'Le niveau est sous le zéro : complète la burette avec le flacon, puis ajuste le zéro.', 'warn')
-  // on laisse couler l'excès pour amener le niveau au zéro (25,0 mL dans la burette)
-  if (b.sol.V > b.cap) b.sol = take(b.sol, b.cap).out
-  b.delivered = b.cap - b.sol.V
-  b.zeroed = true
-  b.delivered = 0
-  b.offset = b.cap - b.sol.V // volume « manquant » par rapport au zéro
-  emit(lab, 'zero')
-  say(lab, 'Zéro de la burette ajusté.')
+export function oneDrop(lab) {
+  const s = step(lab)
+  if (!lab.titr || lab.titr.open) return
+  addDrop(lab, lab.burette.x, BURETTE.tip, lab.burette.z, levelY(lab, s.into), color(lab.burette.sol))
+  deliver(lab, s.into, DROP * 2)
+  afterFlow(lab, s)
+}
+function afterFlow(lab, s) {
+  s.onFlow?.(lab)
+  if (lab.burette.delivered * 1000 >= s.max(lab) - 1e-6) {
+    lab.titr.open = false
+    if (s.mode === 'curve') return next(lab)
+    lab.titr.over = true
+    lab.titr.auto = false
+    say(lab, 'Tu as versé trop de solution : recommence ce dosage.', 'warn')
+  }
+}
+function titrate(lab, dt) {
+  const s = step(lab), T = lab.titr
+  if (!T?.open) return
+  const rem = s.near(lab)
+  const slow = rem < 1.2 && rem > -0.9
+  const rate = slow ? (s.mode === 'curve' ? 0.4 : 0.25) : 1.7 // mL/s : goutte à goutte près de l'équivalence
+  deliver(lab, s.into, (rate / 1000) * dt)
+  const { x, z } = lab.burette
+  const y1 = levelY(lab, s.into)
+  if (slow) {
+    T.acc = (T.acc ?? 0) + dt
+    if (T.acc > 0.22) { T.acc = 0; addDrop(lab, x, BURETTE.tip, z, y1, color(lab.burette.sol)) }
+  } else lab.stream = { x, y: BURETTE.tip, z, y1, c: color(lab.burette.sol), thin: true }
+  afterFlow(lab, s)
+  if (lab.titr === T && T.auto && s.mode === 'color' && s.near(lab) <= -0.03) stopTitration(lab)
+}
+/** dosage coloré : l'élève annonce le changement de couleur */
+export function stopTitration(lab) {
+  const s = step(lab)
+  lab.titr.open = lab.titr.auto = false
+  const rem = s.near(lab)
+  if (rem > 0.05) return say(lab, 'La couleur n’a pas encore changé : continue à verser.', 'warn')
+  if (rem < -0.8) {
+    lab.titr.over = true
+    return say(lab, 'Trop tard, tu as dépassé l’équivalence : recommence ce dosage.', 'warn')
+  }
+  s.onStop(lab, Math.round(lab.burette.delivered * 1000 * 20) / 20)
+  next(lab)
+}
+export function redoTitration(lab) {
+  lab.items[step(lab).into].sol = clone(lab.titr.snap)
+  refill(lab)
+  lab.titr = { ...lab.titr, open: false, auto: false, over: false }
+  lab.toast = null
+  lab.version++
+}
+export function answer(lab, v) {
+  const s = step(lab)
+  lab.answer = { v, verdict: s.check(lab, v) }
+  lab.version++
+  if (lab.answer.verdict.ok) next(lab)
 }
 
-/** lecture de la burette (mL) : volume versé depuis le zéro */
-export const buretteReading = (lab) => (lab.burette ? (lab.burette.cap - lab.burette.sol.V) * 1000 : 0)
+/* --------------------------------- temps --------------------------------- */
 
-/* ----------------------------- évolution temporelle ----------------------------- */
-
-export function tick(lab, dt, simDt) {
-  lab.t += simDt
-  for (const o of Object.values(lab.items)) if (isContainer(o)) react(o.sol, simDt)
-  if (lab.burette?.open) buretteDeliver(lab, BURETTE_RATE * dt)
-  if (lab.held) pourStep(lab, dt)
+export function tick(lab, dt) {
+  lab.stream = null
+  let sim = 0 // la réaction n'avance que pendant les attentes : on manipule sans se presser
+  if (lab.wait) {
+    const w = lab.wait
+    w.el += dt
+    const goal = w.el >= w.dur ? w.to : w.from + (w.to - w.from) * ease(w.el / w.dur)
+    sim = Math.max(0, goal - lab.t)
+    lab.version++
+  }
+  lab.t += sim
+  for (const id in lab.items) {
+    const o = lab.items[id]
+    if (o.bathT && !o.sol.quenched) o.sol.T = o.bathT
+    if (!o.stock && o.sol.V > 0) react(o.sol, sim)
+    if (o.shake > 0) o.shake = Math.max(0, o.shake - dt)
+    if (o.with) { // sonde plongée, tubes sur portoir : solidaires d'un autre objet
+      const m = lab.items[o.with]
+      o.pos = m.pos.map((x, i) => x + o.offset[i])
+    }
+  }
+  if (lab.wait && lab.wait.el >= lab.wait.dur) {
+    lab.wait = null
+    next(lab)
+  }
+  if (lab.held) {
+    const o = lab.items[lab.held]
+    const k = 1 - Math.exp(-dt * 22)
+    o.pos = lerp3(o.pos, o.goal, k)
+  }
+  let left = dt * (lab.act?.speed ?? 1)
+  while (lab.act && left >= 0) {
+    const A = lab.act, g = A.segs[A.i]
+    if (!A.on) { A.on = true; g.start?.(lab) }
+    A.t += left
+    const p = g.d > 0 ? Math.min(1, A.t / g.d) : 1
+    g.step?.(lab, p)
+    if (p < 1) break
+    g.end?.(lab)
+    left = Math.max(0, A.t - g.d)
+    A.i++; A.t = 0; A.on = false
+    if (A.i >= A.segs.length) {
+      lab.act = null
+      if (!A.back) next(lab)
+      lab.version++
+      break
+    }
+  }
+  if (lab.act) lab.version++
+  titrate(lab, dt)
+  for (const d of lab.drops) { d.v += 9 * dt; d.y -= d.v * dt }
+  lab.drops = lab.drops.filter((d) => d.y > d.y1)
 }
 
-export function readPH(lab) {
-  const probe = Object.values(lab.items).find((o) => o.kind === 'probe')
-  if (!probe?.inside) return null
-  const s = lab.items[probe.inside].sol
-  if (s.V < 0.002) return null // la sonde ne trempe pas
-  return pH(s)
-}
+export const readPH = (lab, id) => pH(lab.items[id].sol)

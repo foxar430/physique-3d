@@ -74,18 +74,48 @@ export function setQuality(c) {
   write(KEY, c)
   if (c === 'auto') {
     auto = null // on refait la mesure
+    probe = null
+    settled = false
     write(AUTO, null)
   }
   emit()
 }
 
-/** Baisse d'un cran (mode auto seulement). */
-export function lowerQuality() {
-  const { tier } = getSnapshot()
-  if (choice !== 'auto' || tier === 'low') return
-  auto = TIERS[TIERS.indexOf(tier) - 1]
-  write(AUTO, auto + '|' + Date.now())
+let bad = 0
+let good = 0
+let probe = null // { tier, fps } avant la première baisse
+let settled = false
+
+const setAuto = (tier) => {
+  auto = tier
   emit()
+}
+/** mesure terminée : c'est seulement là qu'on mémorise le niveau */
+const settle = (tier) => {
+  settled = true
+  if (tier !== auto) setAuto(tier)
+  write(AUTO, tier + '|' + Date.now())
+}
+
+/**
+ * Reçoit une mesure d'images par seconde toutes les 2 s (mode auto seulement).
+ * Deux mesures basses de suite → un cran de moins. Si même « légère » n'accélère rien,
+ * c'est que l'écran ou le navigateur est bridé à 30 i/s : on rend le niveau de départ.
+ */
+export function reportFps(fps) {
+  if (choice !== 'auto' || settled) return
+  const { tier } = getSnapshot()
+  if (fps >= 34) {
+    bad = 0
+    if (probe && ++good >= 2) settle(tier)
+    return
+  }
+  good = 0
+  if (++bad < 2) return
+  bad = 0
+  probe ??= { tier, fps }
+  if (tier !== 'low') return setAuto(TIERS[TIERS.indexOf(tier) - 1])
+  settle(fps < probe.fps * 1.15 ? probe.tier : 'low')
 }
 
 export const useQuality = () =>

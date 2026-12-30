@@ -7,7 +7,7 @@ import { SETTINGS, TIERS, TIER_LABEL, setQuality, useQuality } from '../lib/qual
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5]
 
 /** Si la scène 3D plante, on affiche un message au lieu de vider toute la page. */
-class SceneBoundary extends Component {
+export class SceneBoundary extends Component {
   constructor(props) {
     super(props)
     this.state = { error: null }

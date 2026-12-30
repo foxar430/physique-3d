@@ -1,17 +1,23 @@
-import { Suspense, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
-import { OrbitControls, Environment, Lightformer } from '@react-three/drei'
-import Bench, { BURETTE_X, BURETTE_Z } from './Bench.jsx'
-import { createLab, tick, buretteDeliver, buretteZero, buretteReading, DROP, occupant } from './lab.js'
+import Bench from './Bench.jsx'
+import Stage from '../components/three/Stage.jsx'
+import { SceneBoundary } from '../components/ExperimentLayout.jsx'
+import { SETTINGS, TIERS, TIER_LABEL, setQuality, useQuality } from '../lib/quality.js'
+import { answer, createLab, isGesture, oneDrop, perform, redoTitration, step, stopTitration, targetPoint, tick, undo } from './lab.js'
 
-/** fait avancer la paillasse à chaque image et rafraîchit l'interface ~6 fois/s */
-function Ticker({ lab, speed, refresh }) {
+/** fait avancer la paillasse à chaque image et rafraîchit l'interface ~8 fois/s */
+function Ticker({ lab, refresh }) {
   const last = useRef({ v: -1, t: 0 })
   useFrame(({ clock }, delta) => {
-    const dt = Math.min(delta, 0.05)
-    tick(lab, dt, dt * speed.current)
-    if (lab.version !== last.current.v && clock.elapsedTime - last.current.t > 0.16) {
+    tick(lab, Math.min(delta, 0.05))
+    if (lab.toast && performance.now() > lab.toast.until) {
+      lab.toast = null
+      lab.version++
+    }
+    if (lab.version !== last.current.v && clock.elapsedTime - last.current.t > 0.12) {
       last.current = { v: lab.version, t: clock.elapsedTime }
       refresh()
     }
@@ -19,113 +25,125 @@ function Ticker({ lab, speed, refresh }) {
   return null
 }
 
-const SPEEDS = [1, 10, 60]
-const HOME_POS = [0, 5.0, 6.4]
-const HOME_TGT = [0, 0.5, 0]
-
-/**
- * Zoom automatique : quand on tient un objet au-dessus d'une cible (ou qu'on utilise la burette),
- * la caméra s'approche de l'action, puis revient à la vue choisie par l'élève.
- */
+/** vue d'ensemble au repos ; gros plan sur la cible pendant un geste ou un dosage */
+const TARGET = [0, 0.85, 0]
 function FocusCamera({ lab, zoomOn }) {
-  const camera = useThree((s) => s.camera)
-  const controls = useThree((s) => s.controls)
-  const st = useMemo(() => ({ active: false, homePos: new THREE.Vector3(), homeTgt: new THREE.Vector3(), p: new THREE.Vector3(), t: new THREE.Vector3() }), [])
-  useFrame((_, delta) => {
-    if (!controls) return
-    const buretteBusy = lab.burette && (lab.burette.open || performance.now() < (lab.buretteFocusUntil ?? 0))
+  const { camera, controls, size } = useThree()
+  const st = useMemo(() => ({ back: true, near: false, pos: new THREE.Vector3(), tgt: new THREE.Vector3(...TARGET), p: new THREE.Vector3(), t: new THREE.Vector3() }), [])
+  const wide = Math.max(1, 1.75 / (size.width / size.height))
+  useEffect(() => {
+    st.pos.set(0, 0.85 + 2.0 * wide, 5.7 * wide)
+    st.tgt.set(...TARGET)
+    st.back = true
+  }, [wide, st])
+  useFrame((_, dt) => {
+    if (!controls || lab.held) return // la vue ne bouge jamais pendant qu'on tient un objet
+    const s = step(lab)
+    const k = 1 - Math.exp(-Math.min(dt, 0.05) * 3)
     let F = null
-    if (zoomOn.current && lab.held && lab.hover) {
-      if (lab.hover === 'burette') F = [BURETTE_X, 2.25, BURETTE_Z]
-      else {
-        const t = lab.items[lab.hover]
-        F = [t.pos[0], (lab.topOf ? lab.topOf(t) : 0.6) * 0.7 + (t.pos[1] ?? 0), t.pos[2]]
+    if (zoomOn.current) {
+      if (s.type === 'titrate') F = [lab.burette.x, 0.72, lab.burette.z, 2.5]
+      else if (lab.act && !lab.act.back && isGesture(s)) {
+        const g = targetPoint(lab, s.focus ?? s.to)
+        F = [g[0], s.to === 'burette' ? 1.9 : 0.7, g[2], s.to === 'burette' ? 3.6 : 3]
       }
-    } else if (zoomOn.current && buretteBusy) F = [BURETTE_X, 0.85, BURETTE_Z]
-    const k = 1 - Math.exp(-delta * 3.2)
-    // bouton « Vue d'ensemble » : retour à la vue de départ
-    if (lab.resetView) {
-      st.active = true
-      st.homePos.set(...HOME_POS)
-      st.homeTgt.set(...HOME_TGT)
-      lab.resetView = false
     }
     if (F) {
-      if (!st.active) {
-        st.homePos.copy(camera.position)
-        st.homeTgt.copy(controls.target)
-        st.active = true
+      if (!st.near) {
+        if (!st.back) st.pos.copy(camera.position), st.tgt.copy(controls.target)
+        st.near = true
       }
+      const d = F[3] * Math.min(1.5, wide)
       st.t.set(F[0], F[1], F[2])
-      st.p.set(F[0] + 0.5, F[1] + 1.0, F[2] + 2.2)
-      camera.position.lerp(st.p, k)
-      controls.target.lerp(st.t, k)
-      controls.update()
-    } else if (st.active) {
-      camera.position.lerp(st.homePos, k)
-      controls.target.lerp(st.homeTgt, k)
-      controls.update()
-      if (camera.position.distanceTo(st.homePos) < 0.02) st.active = false
-    }
+      st.p.set(F[0] + 0.1 * d, F[1] + 0.3 * d, F[2] + 0.95 * d)
+    } else if (st.near || st.back) {
+      st.near = false
+      st.back = true
+      st.t.copy(st.tgt)
+      st.p.copy(st.pos)
+    } else return
+    camera.position.lerp(st.p, k)
+    controls.target.lerp(st.t, k)
+    controls.update()
+    if (!F && camera.position.distanceTo(st.pos) < 0.03) st.back = false
   })
+  // l'élève reprend la main sur la caméra : on ne la ramène plus de force
+  useEffect(() => {
+    if (!controls) return
+    const f = () => (st.back = false)
+    controls.addEventListener('start', f)
+    return () => controls.removeEventListener('start', f)
+  }, [controls, st])
   return null
 }
 
-/** bandeau : ce qui est en train de se passer, avec le volume en grand */
-function actionText(lab) {
-  const p = lab.pour
-  const held = lab.held ? lab.items[lab.held] : null
-  const mL = (v) => (v * 1000).toFixed(1) + ' mL'
-  if (p && held) {
-    if (p.mode === 'fill') {
-      const src = lab.items[p.from]
-      const want = held.kind === 'pipette' ? held.cap : Math.min(held.cap, held.target ?? held.cap)
-      return { title: `Remplissage : ${held.label}`, sub: `depuis ${src.tag?.name ?? src.label}`, value: `${mL(held.filling ?? 0)} / ${mL(want)}` }
-    }
-    if (p.to === 'burette') return { title: `Remplissage de la burette`, sub: held.tag?.name ?? held.label, value: mL(lab.burette.sol.V) + ' dedans' }
-    const to = lab.items[p.to]
-    if (p.mode === 'drops') return { title: `${held.tag?.name ?? held.label}`, sub: `gouttes dans ${to.label}`, value: '💧' }
-    return { title: `Versement : ${held.tag?.name ?? held.label} → ${to.label}`, sub: 'relâche pour arrêter', value: mL(to.sol.V) }
+const num = (v, step) => v.toFixed(step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3).replace('.', ',')
+
+/** commandes de l'étape en cours : jamais plus de trois boutons */
+function Actions({ lab, s, refresh }) {
+  const go = (f) => () => (f(lab), refresh())
+  if (s.type === 'titrate') {
+    const T = lab.titr
+    if (T.over) return <button className="primary" onClick={go(redoTitration)}>↺ Refaire ce dosage</button>
+    return (
+      <>
+        <button className={T.open ? '' : 'primary'} onClick={() => ((T.open = !T.open), (T.auto = false), refresh())}>{T.open ? '⏸ Fermer le robinet' : '▶ Ouvrir le robinet'}</button>
+        <button disabled={T.open} onClick={go(oneDrop)}>+ 2 gouttes</button>
+        {s.mode === 'color' && lab.burette.delivered > 0 && <button className={T.open ? 'primary' : ''} onClick={go(stopTitration)}>{s.stopLabel}</button>}
+      </>
+    )
   }
-  if (held && !lab.hover) return { title: `${held.label} en main`, sub: 'approche-le d’une cible surlignée en jaune', value: '' }
-  if (lab.burette?.open) {
-    const under = occupant(lab, lab.slots.find((s) => s.kind === 'stirrer')?.id)
-    return { title: 'Burette ouverte', sub: under ? `vers ${under.label}` : 'aucun récipient dessous !', value: lab.burette.zeroed ? buretteReading(lab).toFixed(2) + ' mL' : '' }
+  if (s.type === 'answer') {
+    const { v, verdict } = lab.answer
+    return (
+      <>
+        <label className="chem-range">
+          <b>{s.symbol} = {num(v, s.step)} {s.unit}</b>
+          <input type="range" aria-label={s.symbol} min={s.min} max={s.max} step={s.step} value={v} onChange={(e) => ((lab.answer = { v: +e.target.value, verdict: null }), refresh())} />
+        </label>
+        <button className="primary" onClick={() => (answer(lab, lab.answer.v), refresh())}>Vérifier</button>
+        {verdict && !verdict.ok && <p className="chem-verdict">{verdict.text}</p>}
+      </>
+    )
   }
+  if (s.type === 'wait') return <button className="primary" disabled={!!lab.wait} onClick={go(perform)}>⏩ {s.button}</button>
   return null
 }
+
+const autoLabel = (s) => (s.type === 'titrate' ? 'Doser à ma place' : s.type === 'answer' ? 'Montre-moi' : isGesture(s) ? 'Faire à ma place' : null)
 
 /**
- * Gabarit d'un TP de chimie : paillasse 3D interactive + fiche de TP (étapes cochées automatiquement)
- * + messages + commandes + cahier de mesures + cours.
- *  cfg   : objets, emplacements, burette, pH-mètre (voir lab.js)
- *  steps : (lab) => [{ text, done }]
- *  tools : (lab, refresh) => JSX (commandes propres au TP)
- *  notebook, charts, course : (lab) => JSX
+ * Gabarit d'un TP de chimie : une seule consigne à la fois, sous la paillasse 3D.
+ *  makeDef(variant) → { items, burette, fixtures, steps, hud(lab), chart(lab), table(lab) } (voir lab.js)
+ *  variants : [{ id, label }]
  */
-export default function TPLayout({ meta, cfg, steps, tools, notebook, charts, course, timeSpeeds = false, setupLab }) {
-  const lab = useMemo(() => {
-    const l = createLab(cfg)
-    setupLab?.(l)
-    if (import.meta.env.DEV) window.__lab = l // tests en local
-    return l
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+export default function TPLayout({ meta, makeDef, variants, variantTitle, course }) {
+  const [run, setRun] = useState({ variant: variants[0].id, n: 0 })
+  return <Session key={run.variant + run.n} {...{ meta, makeDef, variants, variantTitle, course, run }} start={(variant) => setRun((r) => ({ variant, n: r.n + 1 }))} />
+}
+
+function Session({ meta, makeDef, variants, variantTitle, course, run, start }) {
+  const lab = useMemo(() => createLab(makeDef(run.variant)), []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (import.meta.env.DEV) window.__lab = lab // tests en local
   const [, setV] = useState(0)
   const refresh = () => setV((v) => v + 1)
-  const speed = useRef(1)
-  const [sp, setSp] = useState(1)
   const zoomOn = useRef(true)
   const [zoom, setZoom] = useState(true)
-  const act = actionText(lab)
-  const list = steps(lab)
-  const doneCount = list.filter((s) => s.done).length
-  const current = list.findIndex((s) => !s.done)
-
-  const fmtT = (t) => {
-    const m = Math.floor(t / 60)
-    const s = Math.floor(t % 60)
-    return `${m} min ${String(s).padStart(2, '0')} s`
-  }
+  const { choice, tier } = useQuality()
+  const quality = SETTINGS[tier]
+  const box = useRef(null)
+  const stage = useRef(null)
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting))
+    io.observe(stage.current)
+    return () => (io.disconnect(), (document.body.style.cursor = ''))
+  }, [])
+  const s = step(lab)
+  const total = lab.steps.length - 1
+  const busy = !!(lab.act || lab.wait)
+  const done = s.type === 'done'
+  const auto = autoLabel(s)
 
   return (
     <div className="exp chem">
@@ -141,80 +159,60 @@ export default function TPLayout({ meta, cfg, steps, tools, notebook, charts, co
         </div>
       </header>
 
-      <div className="exp-grid">
-        <section className="stage" aria-label="Paillasse 3D">
-          <Canvas camera={{ position: HOME_POS, fov: 45 }} shadows dpr={[1, 2]}>
-            <Suspense fallback={null}>
-              <color attach="background" args={['#14171c']} />
-              <ambientLight intensity={0.6} />
-              <directionalLight position={[3, 8, 5]} intensity={1.5} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={4} shadow-camera-bottom={-4} />
-              <Environment resolution={128} frames={1}>
-                <Lightformer form="rect" intensity={2.2} position={[0, 6, 2]} rotation-x={Math.PI / 2} scale={[10, 6, 1]} />
-                <Lightformer form="rect" intensity={1} position={[-6, 2, 0]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-              </Environment>
-              <Bench lab={lab} cfg={cfg} onChange={refresh} />
-              <Ticker lab={lab} speed={speed} refresh={refresh} />
-              <FocusCamera lab={lab} zoomOn={zoomOn} />
-              <OrbitControls makeDefault target={HOME_TGT} enablePan={false} minDistance={2} maxDistance={11} maxPolarAngle={1.35} />
-            </Suspense>
-          </Canvas>
-          {act && (
-            <div className="action-banner">
-              {act.title} {act.value && <b>{act.value}</b>}
-              <small>{act.sub}</small>
-            </div>
-          )}
-          <div className="zoom-toggle">
-            <button onClick={() => ((zoomOn.current = !zoom), setZoom(!zoom))} title="Zoom automatique sur l’action">
-              🔍 Zoom auto : {zoom ? 'oui' : 'non'}
-            </button>
-            <button onClick={() => (lab.resetView = true)} title="Revenir à la vue de toute la paillasse">⤢ Vue d’ensemble</button>
+      <div className="exp-grid" ref={box}>
+        <section className="stage" ref={stage} aria-label="Paillasse 3D">
+          <SceneBoundary>
+            <Canvas camera={{ position: [0, 3.2, 7], fov: 40 }} shadows={quality.shadows} dpr={quality.dpr} frameloop={onScreen ? 'always' : 'never'} gl={{ powerPreference: 'high-performance' }}>
+              <Suspense fallback={null}>
+                <Stage tier={tier}>
+                  <Bench lab={lab} onChange={refresh} />
+                </Stage>
+                <Ticker lab={lab} refresh={refresh} />
+                <FocusCamera lab={lab} zoomOn={zoomOn} />
+                <OrbitControls makeDefault target={TARGET} enablePan={false} minDistance={2} maxDistance={16} maxPolarAngle={1.5} />
+              </Suspense>
+            </Canvas>
+          </SceneBoundary>
+          <div className="hud">{lab.def.hud(lab)}</div>
+          {lab.toast && <div key={lab.toast.id} role="status" className={'chem-toast ' + lab.toast.level}>{lab.toast.text}</div>}
+        </section>
+
+        <section className={'chem-dock' + (done ? ' done' : '')} aria-label="Étape en cours">
+          <div className="chem-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={lab.i}><i style={{ width: (100 * lab.i) / total + '%' }} /></div>
+          <div className="chem-step">
+            <small>{done ? 'Terminé' : `Étape ${lab.i + 1} sur ${total}`}</small>
+            <p>{typeof s.text === 'function' ? s.text(lab) : s.text}</p>
+            {isGesture(s) && <small>Glisse l’objet fléché vers le cercle vert, ou clique simplement dessus.</small>}
           </div>
-          <div className="chem-log">
-            {lab.log.slice(0, 2).map((m) => (
-              <div key={m.id} className={'msg ' + m.level}>{m.text}</div>
-            ))}
+          <div className="chem-actions">
+            <Actions lab={lab} s={s} refresh={refresh} />
+            {auto && !lab.titr?.over && <button className={isGesture(s) ? 'primary' : 'link'} disabled={busy || lab.titr?.auto} onClick={() => (perform(lab), refresh())}>{auto}</button>}
+            {done && <button className="primary" onClick={() => start(run.variant)}>↺ Recommencer</button>}
           </div>
-          <p className="hint">Clique-glisse un objet pour le prendre · maintiens-le au-dessus d’un récipient pour verser · glisse le fond pour tourner</p>
         </section>
 
         <aside className="panel">
-          <h2>Fiche de TP <span className="count">{doneCount}/{list.length}</span></h2>
-          <ol className="steps">
-            {list.map((s, i) => (
-              <li key={i} className={s.done ? 'done' : i === current ? 'now' : ''}>
-                <span className="box">{s.done ? '✓' : i + 1}</span>
-                <span>{s.text}</span>
-              </li>
-            ))}
-          </ol>
-          {cfg.burette && (
-            <div className="bur-tools">
-              <h2>Burette</h2>
-              <div className="speed">
-                <button onClick={() => (buretteZero(lab), refresh())}>Ajuster le zéro</button>
-                <button onClick={() => ((lab.buretteFocusUntil = performance.now() + 2500), buretteDeliver(lab, DROP), refresh())}>+ 1 goutte</button>
-                <button onClick={() => ((lab.buretteFocusUntil = performance.now() + 2500), buretteDeliver(lab, 0.0005), refresh())}>+ 0,5 mL</button>
-                <button onClick={() => ((lab.buretteFocusUntil = performance.now() + 2500), buretteDeliver(lab, 0.001), refresh())}>+ 1 mL</button>
-              </div>
-            </div>
-          )}
-          {timeSpeeds && (
-            <div className="speed" role="group" aria-label="Vitesse du temps">
-              <span>Temps</span>
-              {SPEEDS.map((s) => (
-                <button key={s} className={sp === s ? 'on' : ''} onClick={() => ((speed.current = s), setSp(s))}>×{s}</button>
-              ))}
-              <span className="chrono">⏱ {lab.chrono.on ? fmtT(lab.t - lab.chrono.t0) : '—'}</span>
-            </div>
-          )}
-          {tools?.(lab, refresh)}
+          <div className="sim-buttons">
+            <button disabled={lab.i === 0} onClick={() => (undo(lab), refresh())}>↶ Étape précédente</button>
+            <button onClick={() => start(run.variant)} title="Recommencer le TP">↺</button>
+            <button onClick={() => (document.fullscreenElement ? document.exitFullscreen?.() : box.current?.requestFullscreen?.())} title="Plein écran (projection en classe)">⛶</button>
+          </div>
+          <h2>Mesures</h2>
+          {lab.def.chart(lab)}
+          {lab.def.table?.(lab)}
+          <h2>{variantTitle}</h2>
+          <div className="chips">
+            {variants.map((v) => <button key={v.id} className={v.id === run.variant ? 'on' : ''} onClick={() => start(v.id)}>{v.label}</button>)}
+          </div>
+          <label className="check"><input type="checkbox" checked={zoom} onChange={() => ((zoomOn.current = !zoom), setZoom(!zoom))} /> Zoom automatique</label>
+          <label className="quality">
+            <span>Qualité 3D</span>
+            <select value={choice} onChange={(e) => setQuality(e.target.value)}>
+              <option value="auto">Auto{choice === 'auto' ? ` (${TIER_LABEL[tier].toLowerCase()})` : ''}</option>
+              {TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+            </select>
+          </label>
         </aside>
-
-        <section className="charts">
-          {notebook?.(lab, refresh)}
-          {charts?.(lab)}
-        </section>
       </div>
 
       <article className="course">{course}</article>

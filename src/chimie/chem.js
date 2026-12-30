@@ -89,10 +89,10 @@ const smooth = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)))
 
 /** couleur [r, g, b] (0–1) et opacité de la solution */
 export function color(s) {
-  if (s.V <= 1e-9) return { rgb: [0.85, 0.9, 1], alpha: 0.25 }
+  if (s.V <= 1e-9) return { rgb: [0.6, 0.81, 0.95], alpha: 0.3 }
   const n = s.n
-  let rgb = [0.86, 0.93, 1]
-  let alpha = 0.32
+  let rgb = [0.6, 0.81, 0.95]
+  let alpha = 0.42
   const p = pH(s)
   const cI2 = (n.I2 ?? 0) / s.V
   if (cI2 > 1e-6) {
