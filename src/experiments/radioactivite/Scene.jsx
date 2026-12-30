@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { Table } from '../../components/three/Lab.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { N0, NUCLIDES, passes } from './model.js'
 
@@ -245,10 +246,7 @@ export default function DecayScene({ sim }) {
 
   return (
     <group>
-      <mesh position={[0.6, -0.08, 0]} receiveShadow>
-        <boxGeometry args={[9.5, 0.16, 4.4]} />
-        <meshStandardMaterial color="#4a3a2c" roughness={0.8} />
-      </mesh>
+      <Table size={[9.5, 0.16, 4.4]} position={[0.6, -0.08, 0]} />
       <LeadCastle />
       {/* porte-échantillon */}
       <mesh position={[SAMPLE_X, 0.3, 0]}>

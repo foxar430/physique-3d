@@ -159,6 +159,7 @@ export default function RefractionExperiment() {
       sim={sim}
       speeds={[1]}
       camera={{ position: [0, 1.6, 3.6], target: [0, 1.4, 0] }}
+      room="dark"
       scene={<Scene p={params} />}
       onParamsReset={() => setParams(DEFAULTS)}
       readouts={

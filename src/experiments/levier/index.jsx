@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import ExperimentLayout from '../../components/ExperimentLayout.jsx'
 import Slider from '../../components/Slider.jsx'
 import Plot from '../../components/Plot.jsx'
 import { useSimulation, useSampled } from '../../lib/useSimulation.js'
-import { Table, steel } from '../../components/three/Lab.jsx'
+import { Table } from '../../components/three/Lab.jsx'
+import { BossHead, Dynamometer, HookMass, Stand, brass, steel } from '../../components/three/props.jsx'
 
 export const meta = {
   id: 'levier',
@@ -47,15 +48,15 @@ function Hanger({ x, m, color = '#5b6470', label }) {
   const h = 0.08 + (m / 1000) * 0.6
   return (
     <group position={[x, 0, 0]}>
-      <mesh position={[0, -0.25, 0]}>
-        <cylinderGeometry args={[0.005, 0.005, 0.5, 6]} />
-        <meshStandardMaterial color="#e9e4d8" />
+      {/* boucle de fil passée dans le trou de la barre, puis masse à crochet */}
+      <mesh position={[0, -0.2, 0.035]}>
+        <cylinderGeometry args={[0.006, 0.006, 0.4, 6]} />
+        <meshStandardMaterial color="#e9e4d8" roughness={0.9} />
       </mesh>
-      <mesh position={[0, -0.5 - h / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.09, 0.09, h, 24]} />
-        <meshStandardMaterial color={color} metalness={0.75} roughness={0.3} />
-      </mesh>
-      <Html position={[0, -0.6 - h, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">{label}</span></Html>
+      <group position={[0, -0.4, 0.035]}>
+        <HookMass r={0.07 + 0.05 * Math.cbrt(m / 500)} h={h} color={color} />
+      </group>
+      <Html position={[0, -0.68 - h, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">{label}</span></Html>
     </group>
   )
 }
@@ -70,28 +71,27 @@ function LeverScene({ sim }) {
   return (
     <group>
       <Table size={[7, 0.16, 3]} position={[0, -0.08, 0]} />
-      {/* potence */}
-      <RoundedBox args={[1, 0.08, 0.6]} radius={0.03} position={[0, 0.04, -0.3]}>
-        <meshStandardMaterial color="#2a2d33" />
-      </RoundedBox>
-      <mesh position={[0, (PY + 0.1) / 2, -0.3]}>
-        <cylinderGeometry args={[0.04, 0.04, PY + 0.1, 12]} />
+      <Stand position={[0, 0, -0.3]} height={PY + 0.25} base={[1.1, 0.7]} />
+      <BossHead position={[0, PY, -0.3]} />
+      {/* axe horizontal et écrou */}
+      <mesh position={[0, PY, -0.1]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.022, 0.022, 0.4, 16]} />
         <meshStandardMaterial {...steel} />
       </mesh>
-      <mesh position={[0, PY, -0.15]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.025, 0.025, 0.35, 12]} />
-        <meshStandardMaterial {...steel} />
+      <mesh position={[0, PY, 0.06]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.05, 0.05, 0.04, 6]} />
+        <meshStandardMaterial {...brass} />
       </mesh>
       {/* barre percée tous les 5 cm, en rotation autour de l'axe */}
       <group ref={bar} position={[0, PY, 0]}>
         <mesh castShadow>
           <boxGeometry args={[60 * K + 0.1, 0.1, 0.05]} />
-          <meshStandardMaterial color="#d6dade" metalness={0.7} roughness={0.3} />
+          <meshStandardMaterial color="#cdd3da" metalness={0.9} roughness={0.26} />
         </mesh>
         {Array.from({ length: 13 }, (_, k) => -30 + 5 * k).map((cm) => (
           <group key={cm}>
             <mesh position={[cm * K, 0, 0.027]}>
-              <circleGeometry args={[0.018, 12]} />
+              <circleGeometry args={[0.022, 16]} />
               <meshBasicMaterial color="#222" />
             </mesh>
             {cm % 10 === 0 && (
@@ -105,18 +105,9 @@ function LeverScene({ sim }) {
         ) : (
           <group position={[p.d3 * K, 0, 0]}>
             {/* dynamomètre tiré vers le bas */}
-            <mesh position={[0, -0.45, 0]}>
-              <cylinderGeometry args={[0.05, 0.05, 0.6, 16]} />
-              <meshPhysicalMaterial color="#e8f4ff" transparent opacity={0.5} />
-            </mesh>
-            <mesh position={[0, -0.45 + 0.25 - Math.min(0.45, F * 0.12), 0]}>
-              <boxGeometry args={[0.07, 0.02, 0.07]} />
-              <meshBasicMaterial color="#e5484d" />
-            </mesh>
-            <mesh position={[0, -0.9, 0]}>
-              <cylinderGeometry args={[0.008, 0.008, 0.3, 6]} />
-              <meshStandardMaterial {...steel} />
-            </mesh>
+            <group position={[0, -0.06, 0.035]}>
+              <Dynamometer F={F} max={F > 5 ? 10 : 5} />
+            </group>
             <Html position={[0.35, -0.45, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">F = {F.toFixed(2)} N</span></Html>
           </group>
         )}

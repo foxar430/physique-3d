@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { Table, steel, useCanvasTexture } from '../../components/three/Lab.jsx'
+import { HookMass, Pulley, Stand } from '../../components/three/props.jsx'
 import { Bench } from '../../components/three/parts.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { y as yAt, yS, shownTime } from '../ondes/model.js'
@@ -132,22 +133,21 @@ export default function StringScene({ sim }) {
       </mesh>
       <Html position={[xEnd - 0.25, Y + 0.3, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">coton (pas de réflexion)</span></Html>
       {/* poulie au bord de la table + masse suspendue */}
-      <mesh position={[xEnd + 0.1, Y / 2, -0.15]}>
-        <boxGeometry args={[0.08, Y, 0.08]} />
-        <meshStandardMaterial color="#2a2d33" />
+      <Stand position={[xEnd + 0.1, 0, -0.24]} height={Y + 0.1} base={[0.4, 0.5]} />
+      <mesh position={[xEnd + 0.1, Y - 0.1, -0.12]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.018, 0.018, 0.3, 12]} />
+        <meshStandardMaterial {...steel} />
       </mesh>
-      <mesh position={[xEnd + 0.1, Y - 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.1, 0.1, 0.05, 32]} />
-        <meshStandardMaterial color="#cfd3d8" metalness={0.8} roughness={0.3} />
-      </mesh>
-      <mesh position={[xEnd + 0.2, Y - 0.1 - 0.25, 0]}>
-        <cylinderGeometry args={[0.009, 0.009, 0.5, 6]} />
+      <group position={[xEnd + 0.1, Y - 0.1, 0]}>
+        <Pulley r={0.1} />
+      </group>
+      <mesh position={[xEnd + 0.2, Y - 0.1 - 0.2, 0]}>
+        <cylinderGeometry args={[0.009, 0.009, 0.4, 6]} />
         <meshStandardMaterial color="#f2e6c8" />
       </mesh>
-      <mesh position={[xEnd + 0.2, Y - 0.6 - massH / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.11, 0.11, massH, 24]} />
-        <meshStandardMaterial color="#5b6470" metalness={0.75} roughness={0.3} />
-      </mesh>
+      <group position={[xEnd + 0.2, Y - 0.5, 0]}>
+        <HookMass r={0.11} h={massH} />
+      </group>
       <Html position={[xEnd + 0.65, Y - 0.6 - massH / 2, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">m = {p.m} g</span></Html>
       {/* lampe stroboscopique */}
       <group position={[0, 2.3, -0.9]}>

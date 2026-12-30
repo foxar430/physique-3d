@@ -45,6 +45,7 @@ export default function OrbitExperiment() {
       speeds={SPEEDS}
       speedNote="Vitesse = secondes simulées par seconde. Elle s’ajuste à la période de l’orbite."
       camera={{ position: [0, 4.2, 9], target: [0, 0, 0] }}
+      room="space"
       scene={<OrbitScene sim={sim} />}
       onParamsReset={() => setH(DEFAULTS.h)}
       readouts={

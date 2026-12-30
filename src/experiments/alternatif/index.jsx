@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import ExperimentLayout from '../../components/ExperimentLayout.jsx'
 import Slider from '../../components/Slider.jsx'
@@ -9,6 +9,7 @@ import { useSimulation } from '../../lib/useSimulation.js'
 import { Bench, Multimeter } from '../../components/three/parts.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { Table } from '../../components/three/Lab.jsx'
+import { Bnc, Cabinet, Dial } from '../../components/three/props.jsx'
 
 export const meta = {
   id: 'alternatif',
@@ -86,20 +87,21 @@ function Scope({ sim }) {
   })
   return (
     <group position={[0.6, 0, -0.2]}>
-      <RoundedBox args={[2.2, 1.5, 1.4]} radius={0.08} position={[0, 0.75, 0]} castShadow>
-        <meshStandardMaterial color="#c9ccd1" roughness={0.5} />
-      </RoundedBox>
-      <mesh position={[-0.35, 0.82, 0.701]}>
+      <Cabinet w={2.2} h={1.45} d={1.4} />
+      <mesh position={[-0.35, 0.82, 0.712]}>
+        <boxGeometry args={[1.38, 1.13, 0.03]} />
+        <meshStandardMaterial color="#1a1c20" roughness={0.4} />
+      </mesh>
+      <mesh position={[-0.35, 0.82, 0.7285]}>
         <planeGeometry args={[1.25, 1.0]} />
         <meshBasicMaterial map={tex} toneMapped={false} />
       </mesh>
       {[[0.65, 1.2], [0.65, 0.85], [0.9, 1.2], [0.9, 0.85], [0.78, 0.45]].map(([x, yy], i) => (
-        <mesh key={i} position={[x, yy, 0.71]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.07, 0.07, 0.05, 24]} />
-          <meshStandardMaterial color="#2a2d33" />
-        </mesh>
+        <Dial key={i} position={[x, yy, 0.715]} turn={i - 2} />
       ))}
-      <Html position={[0, 1.75, 0]} center zIndexRange={[10, 0]}><span className="lbl">Oscilloscope</span></Html>
+      <Bnc position={[0.55, 0.2, 0.72]} />
+      <Bnc position={[0.85, 0.2, 0.72]} />
+      <Html position={[0, 1.85, 0]} center zIndexRange={[10, 0]}><span className="lbl">Oscilloscope</span></Html>
     </group>
   )
 }

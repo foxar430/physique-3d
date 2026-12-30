@@ -1,8 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
-import { Table, steel } from '../../components/three/Lab.jsx'
+import { crispLathe } from '../../components/three/geometry.js'
+import { Table } from '../../components/three/Lab.jsx'
+import { HookMass, Pulley, Stand, brass, steel } from '../../components/three/props.jsx'
 import { R_DRUM, H } from './model.js'
 
 const K = 2 // unités par mètre
@@ -22,6 +24,11 @@ export default function RotationScene({ sim }) {
   const massSize = 0.08 + 0.12 * Math.cbrt(p.m / 200)
   const yTop = DY - PR - 0.05
 
+  const drum = useMemo(
+    () => crispLathe([[0, -0.07], [rD + 0.03, -0.07], [rD + 0.03, -0.045], [rD - 0.012, -0.03], [rD - 0.012, 0.03], [rD + 0.03, 0.045], [rD + 0.03, 0.07], [0, 0.07]], 48),
+    [rD],
+  )
+
   useFrame(() => {
     const s = sim.stateRef.current
     rotor.current.rotation.y = -s.th
@@ -36,22 +43,19 @@ export default function RotationScene({ sim }) {
     <group>
       <Table size={[7, 0.16, 3.4]} position={[0.6, -0.08, 0]} />
       {/* socle + axe vertical */}
-      <RoundedBox args={[0.9, 0.12, 0.9]} radius={0.04} position={[0, 0.06, 0]} castShadow>
-        <meshStandardMaterial color="#2a2d33" roughness={0.5} />
-      </RoundedBox>
-      <mesh position={[0, AY / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.045, 0.045, AY, 16]} />
-        <meshStandardMaterial {...steel} />
+      <Stand height={AY} base={[1.1, 1.1]} />
+      <mesh position={[0, DY - 0.12, 0]}>
+        <cylinderGeometry args={[0.07, 0.07, 0.08, 24]} />
+        <meshStandardMaterial {...brass} />
       </mesh>
       <group ref={rotor}>
-        {/* tambour */}
-        <mesh position={[0, DY, 0]} castShadow>
-          <cylinderGeometry args={[rD, rD, 0.12, 32]} />
-          <meshStandardMaterial color="#b8372f" roughness={0.45} metalness={0.2} />
+        {/* tambour à gorge */}
+        <mesh geometry={drum} position={[0, DY, 0]} castShadow>
+          <meshPhysicalMaterial color="#b8372f" roughness={0.4} clearcoat={0.6} side={THREE.DoubleSide} />
         </mesh>
-        <mesh position={[0, DY, 0]}>
-          <torusGeometry args={[rD + 0.005, 0.008, 6, 40]} />
-          <meshStandardMaterial color="#f5efe0" />
+        <mesh position={[0, DY, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[rD - 0.004, 0.016, 8, 48]} />
+          <meshStandardMaterial color="#f0e8d2" roughness={0.9} />
         </mesh>
         {/* tige + masselottes */}
         <mesh position={[0, AY, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
@@ -65,7 +69,7 @@ export default function RotationScene({ sim }) {
         {[-1, 1].map((s) => (
           <mesh key={s} position={[s * d, AY, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
             <cylinderGeometry args={[0.09, 0.09, 0.12, 28]} />
-            <meshStandardMaterial color="#d4a54a" metalness={0.85} roughness={0.3} />
+            <meshStandardMaterial {...brass} />
           </mesh>
         ))}
         {/* repère pour voir la rotation */}
@@ -80,35 +84,28 @@ export default function RotationScene({ sim }) {
         <meshStandardMaterial color="#f5efe0" />
       </mesh>
       {/* poulie sur potence */}
-      <mesh position={[PX + 0.25, DY / 2, rD]}>
-        <boxGeometry args={[0.08, DY, 0.08]} />
-        <meshStandardMaterial color="#2a2d33" />
-      </mesh>
+      <Stand position={[PX + 0.36, 0, rD]} height={DY + 0.12} arm={{ y: DY - PR, length: -0.3 }} base={[0.6, 0.7]} />
       <group position={[PX, DY - PR, rD]}>
-        <mesh ref={pulley}>
-          <cylinderGeometry args={[PR, PR, 0.05, 32]} />
-          <meshStandardMaterial color="#cfd3d8" metalness={0.8} roughness={0.3} />
-        </mesh>
+        <Pulley ref={pulley} r={PR} />
+        {[-0.05, 0.05].map((z) => (
+          <mesh key={z} position={[0.05, 0, z]}>
+            <boxGeometry args={[0.2, 0.06, 0.014]} />
+            <meshStandardMaterial color="#5c646f" metalness={0.75} roughness={0.4} />
+          </mesh>
+        ))}
       </group>
-      <mesh position={[PX + 0.125, DY - PR, rD]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.02, 0.02, 0.25, 8]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
       {/* fil vertical + masse */}
       <mesh ref={vert} position={[PX + PR, yTop, rD]}>
         <cylinderGeometry args={[0.006, 0.006, 1, 6]} />
         <meshStandardMaterial color="#f5efe0" />
       </mesh>
       <group ref={mass} position={[PX + PR, yTop - 0.25, rD]}>
-        <mesh position={[0, -massSize / 2, 0]} castShadow>
-          <cylinderGeometry args={[massSize * 0.7, massSize * 0.7, massSize, 24]} />
-          <meshStandardMaterial color="#5b6470" metalness={0.7} roughness={0.35} />
-        </mesh>
+        <HookMass r={massSize * 0.6} h={massSize} />
         <Html position={[0.35, -massSize / 2, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">m = {p.m} g</span></Html>
       </group>
       <Html position={[0, AY + 0.35, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">masselottes à d = {p.d} cm</span></Html>
       <Html position={[PX + 0.6, yTop - 0.25 - H * K, rD]} center zIndexRange={[10, 0]}><span className="lbl tiny">sol (h = {H} m)</span></Html>
-      <mesh position={[PX + PR, yTop - 0.25 - H * K - massSize - 0.01, rD]}>
+      <mesh position={[PX + PR, yTop - 0.25 - H * K - massSize - 0.12, rD]}>
         <boxGeometry args={[0.6, 0.02, 0.6]} />
         <meshStandardMaterial color="#3a2c20" />
       </mesh>

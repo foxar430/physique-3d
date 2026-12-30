@@ -1,25 +1,14 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
+import { Table } from '../../components/three/Lab.jsx'
+import { Ruler, Spring, brass, cast, steel } from '../../components/three/props.jsx'
 
 const WALL_X = -2.4
 const EQ_X = 0.6 // position d'équilibre (centre du solide)
 const SCALE = 10 // 1 m réel = 10 unités → 10 cm = 1 unité
 const Y = 0.35
-
-/** Hélice de longueur 1 selon x, étirée ensuite par scale.x. */
-function useHelix(turns = 14, radius = 0.17, wire = 0.025) {
-  return useMemo(() => {
-    class Helix extends THREE.Curve {
-      getPoint(u, out = new THREE.Vector3()) {
-        const a = u * turns * Math.PI * 2
-        return out.set(u, radius * Math.cos(a), radius * Math.sin(a))
-      }
-    }
-    return new THREE.TubeGeometry(new Helix(), turns * 24, wire, 8, false)
-  }, [turns, radius, wire])
-}
 
 function Arrow({ color, aref }) {
   // flèche unitaire selon +x ; échelle et sens réglés dans useFrame
@@ -38,9 +27,9 @@ function Arrow({ color, aref }) {
 }
 
 export default function SpringScene({ sim }) {
-  const helix = useHelix()
   const spring = useRef()
   const body = useRef()
+  const hook = useRef()
   const fArrow = useRef()
   const vArrow = useRef()
 
@@ -52,7 +41,8 @@ export default function SpringScene({ sim }) {
     body.current.position.x = cx
     body.current.scale.setScalar(side)
     const left = cx - side / 2
-    spring.current.scale.x = Math.max(left - WALL_X, 0.05)
+    spring.current.setLength(Math.max(left - WALL_X - 0.06, 0.05))
+    hook.current.position.x = left
 
     // force de rappel T = −k·x (rouge), vitesse v (verte)
     const F = -p.k * s.x
@@ -66,57 +56,78 @@ export default function SpringScene({ sim }) {
     vArrow.current.scale.set(Math.sign(s.v) * vl || 1, 1, 1)
   })
 
-  const ticks = []
-  for (let c = -12; c <= 12; c++) ticks.push(c)
-
   return (
     <group>
-      {/* banc + rail */}
-      <mesh position={[0, -0.05, 0]} receiveShadow>
-        <boxGeometry args={[6.6, 0.1, 2.2]} />
-        <meshStandardMaterial color="#3a3f47" roughness={0.85} />
+      <Table size={[7.4, 0.16, 3]} position={[0, -0.08, 0]} />
+      {/* rail en aluminium : semelle, deux glissières et embouts */}
+      <mesh position={[0, 0.02, 0]}>
+        <boxGeometry args={[6, 0.04, 0.72]} />
+        <meshStandardMaterial color="#a4acb5" metalness={0.85} roughness={0.36} />
       </mesh>
-      <mesh position={[0, 0.03, 0]} receiveShadow>
-        <boxGeometry args={[6, 0.06, 0.7]} />
-        <meshStandardMaterial color="#8d96a0" metalness={0.7} roughness={0.3} />
+      {[-0.27, 0.27].map((z) => (
+        <mesh key={z} position={[0, 0.055, z]}>
+          <boxGeometry args={[6, 0.04, 0.07]} />
+          <meshStandardMaterial color="#c3cad2" metalness={0.92} roughness={0.22} />
+        </mesh>
+      ))}
+      <mesh position={[3.02, 0.06, 0]}>
+        <boxGeometry args={[0.06, 0.12, 0.76]} />
+        <meshStandardMaterial color="#1b1e23" roughness={0.7} />
       </mesh>
 
-      {/* mur / support fixe */}
-      <mesh position={[WALL_X - 0.1, 0.6, 0]} castShadow>
-        <boxGeometry args={[0.2, 1.3, 1.2]} />
-        <meshStandardMaterial color="#5b6470" />
+      {/* support fixe : équerre en fonte vissée sur la table */}
+      <mesh position={[WALL_X - 0.08, 0.5, 0]}>
+        <boxGeometry args={[0.12, 1, 0.8]} />
+        <meshStandardMaterial {...cast} />
+      </mesh>
+      <mesh position={[WALL_X - 0.4, 0.05, 0]}>
+        <boxGeometry args={[0.7, 0.1, 0.8]} />
+        <meshStandardMaterial {...cast} />
+      </mesh>
+      <mesh position={[WALL_X - 0.27, 0.3, 0]} rotation={[0, 0, 0.75]}>
+        <boxGeometry args={[0.08, 0.62, 0.08]} />
+        <meshStandardMaterial {...cast} />
+      </mesh>
+      {[-0.28, 0.28].map((z) => (
+        <mesh key={z} position={[WALL_X - 0.58, 0.115, z]}>
+          <cylinderGeometry args={[0.05, 0.05, 0.035, 6]} />
+          <meshStandardMaterial {...steel} />
+        </mesh>
+      ))}
+      <mesh position={[WALL_X, Y, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.2, 0.2, 0.04, 28]} />
+        <meshStandardMaterial {...steel} />
       </mesh>
 
       {/* ressort */}
-      <mesh ref={spring} geometry={helix} position={[WALL_X, Y, 0]} castShadow>
-        <meshStandardMaterial color="#cfd6de" metalness={0.9} roughness={0.25} />
-      </mesh>
-
-      {/* solide */}
-      <mesh ref={body} position={[EQ_X, Y, 0]} castShadow>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#e5484d" roughness={0.45} metalness={0.1} />
-      </mesh>
-
-      {/* règle graduée en cm */}
-      <group position={[0, 0.07, 0.75]}>
-        <mesh position={[EQ_X, 0, 0]}>
-          <boxGeometry args={[2.6, 0.02, 0.28]} />
-          <meshStandardMaterial color="#f2efe6" />
-        </mesh>
-        {ticks.map((c) => (
-          <mesh key={c} position={[EQ_X + c * 0.1, 0.015, -0.08 + (c % 5 === 0 ? 0.02 : 0)]}>
-            <boxGeometry args={[0.008, 0.01, c % 5 === 0 ? 0.12 : 0.07]} />
-            <meshBasicMaterial color="#222" />
-          </mesh>
-        ))}
-        {[-10, -5, 0, 5, 10].map((c) => (
-          <Html key={c} position={[EQ_X + c * 0.1, 0.02, 0.1]} center className="lbl tiny" zIndexRange={[10, 0]}>
-            {c === 0 ? 'O' : c}
-          </Html>
-        ))}
+      <group position={[WALL_X + 0.02, Y, 0]}>
+        <Spring ref={spring} />
       </group>
-      <Html position={[EQ_X + 1.55, 0.1, 0.95]} center className="lbl tiny" zIndexRange={[10, 0]}>
+
+      {/* solide : bloc verni, attaché au ressort par une rondelle */}
+      <group ref={body} position={[EQ_X, Y, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshPhysicalMaterial color="#d5383c" roughness={0.38} clearcoat={0.7} clearcoatRoughness={0.2} />
+        </mesh>
+        {/* repère du centre d'inertie */}
+        <mesh position={[0, 0, 0.503]}>
+          <ringGeometry args={[0.07, 0.1, 28]} />
+          <meshStandardMaterial color="#fff" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.505, 0]}>
+          <cylinderGeometry args={[0.2, 0.2, 0.06, 28]} />
+          <meshStandardMaterial {...brass} />
+        </mesh>
+      </group>
+      <mesh ref={hook} position={[EQ_X, Y, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.2, 0.2, 0.05, 28]} />
+        <meshStandardMaterial {...steel} />
+      </mesh>
+
+      {/* règle graduée en cm, origine à la position d'équilibre */}
+      <Ruler position={[EQ_X, 0.02, 0.72]} length={3} from={-15} to={15} origin width={0.34} />
+      <Html position={[EQ_X + 1.9, 0.08, 0.8]} center className="lbl tiny" zIndexRange={[10, 0]}>
         x (cm)
       </Html>
 

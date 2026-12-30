@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import ExperimentLayout from '../../components/ExperimentLayout.jsx'
 import Slider from '../../components/Slider.jsx'
 import LiveChart from '../../components/LiveChart.jsx'
 import { useSimulation, useSampled } from '../../lib/useSimulation.js'
 import { rk4Step } from '../../lib/rk4.js'
-import { Table, steel } from '../../components/three/Lab.jsx'
+import { Table } from '../../components/three/Lab.jsx'
+import { Stand, brass, steel } from '../../components/three/props.jsx'
 
 export const meta = {
   id: 'energie',
@@ -105,17 +106,7 @@ function Pendulum({ sim }) {
   })
   return (
     <group>
-      <RoundedBox args={[0.8, 0.08, 0.6]} radius={0.03} position={[-0.9, 0.04, 0]}>
-        <meshStandardMaterial color="#2a2d33" />
-      </RoundedBox>
-      <mesh position={[-0.9, PY / 2, 0]}>
-        <cylinderGeometry args={[0.035, 0.035, PY, 12]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
-      <mesh position={[-0.45, PY, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.025, 0.025, 0.9, 12]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
+      <Stand position={[-0.9, 0, 0]} height={PY + 0.2} arm={{ y: PY, length: 0.95 }} base={[0.9, 0.66]} />
       <group ref={arm} position={[0, PY, 0]}>
         <mesh position={[0, (-p.L * K) / 2, 0]}>
           <cylinderGeometry args={[0.005, 0.005, p.L * K, 6]} />
@@ -123,7 +114,11 @@ function Pendulum({ sim }) {
         </mesh>
         <mesh position={[0, -p.L * K, 0]} castShadow>
           <sphereGeometry args={[0.06 + 0.06 * Math.cbrt(p.m / 500), 24, 16]} />
-          <meshStandardMaterial color="#d4a54a" metalness={0.85} roughness={0.25} />
+          <meshStandardMaterial {...brass} />
+        </mesh>
+        <mesh position={[0, -p.L * K + 0.06 + 0.06 * Math.cbrt(p.m / 500), 0]}>
+          <cylinderGeometry args={[0.02, 0.028, 0.04, 14]} />
+          <meshStandardMaterial {...steel} />
         </mesh>
       </group>
       {/* niveau de référence Ep = 0 */}
@@ -156,7 +151,7 @@ function Drop({ sim }) {
       ))}
       <mesh ref={ball} position={[0, p.h * K + 0.1, 0]} castShadow>
         <sphereGeometry args={[0.1, 32, 24]} />
-        <meshStandardMaterial color="#e5484d" roughness={0.35} />
+        <meshPhysicalMaterial color="#d5383c" roughness={0.4} clearcoat={0.6} />
       </mesh>
     </group>
   )

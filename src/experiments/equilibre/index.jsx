@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import ExperimentLayout from '../../components/ExperimentLayout.jsx'
 import Slider from '../../components/Slider.jsx'
 import Plot from '../../components/Plot.jsx'
 import { useSimulation } from '../../lib/useSimulation.js'
 import { clockModel } from '../../lib/color.js'
-import { Table, steel } from '../../components/three/Lab.jsx'
+import { Table } from '../../components/three/Lab.jsx'
+import { HookMass, Pulley, brass, cast, steel } from '../../components/three/props.jsx'
 
 export const meta = {
   id: 'equilibre',
@@ -60,19 +61,33 @@ function ForceTable({ p }) {
           <meshBasicMaterial color="#333" />
         </mesh>
       ))}
+      {/* pied : colonne et embase en fonte */}
       <mesh position={[0, TY / 2, 0]}>
-        <cylinderGeometry args={[0.06, 0.06, TY, 12]} />
+        <cylinderGeometry args={[0.07, 0.07, TY, 20]} />
+        <meshStandardMaterial {...steel} />
+      </mesh>
+      <mesh position={[0, 0.04, 0]}>
+        <cylinderGeometry args={[0.62, 0.7, 0.08, 48]} />
+        <meshStandardMaterial {...cast} />
+      </mesh>
+      <mesh position={[0, TY - 0.07, 0]}>
+        <cylinderGeometry args={[0.3, 0.12, 0.1, 32]} />
+        <meshStandardMaterial {...cast} />
+      </mesh>
+      {/* jonc en aluminium autour du plateau */}
+      <mesh position={[0, TY, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[R, 0.028, 12, 96]} />
         <meshStandardMaterial {...steel} />
       </mesh>
       {/* pion central (enlevé : l'anneau est libre) */}
       <mesh position={ring}>
         <torusGeometry args={[0.08, 0.018, 10, 32]} />
-        <meshStandardMaterial color="#d4a54a" metalness={0.9} roughness={0.25} />
+        <meshStandardMaterial {...brass} />
       </mesh>
       {angles.map((a, i) => {
         const dir = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a))
         const pul = dir.clone().multiplyScalar(R + 0.12).setY(TY + 0.06)
-        const hang = (ms[i] / 1000) * 1.2 + 0.15
+        const hang = 0.1
         const mid = ring.clone().add(pul).multiplyScalar(0.5)
         const len = ring.distanceTo(pul)
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), pul.clone().sub(ring).normalize())
@@ -83,21 +98,28 @@ function ForceTable({ p }) {
               <boxGeometry args={[len, 0.008, 0.008]} />
               <meshBasicMaterial color={COLORS[i]} />
             </mesh>
-            <group position={pul}>
-              <mesh rotation={[0, a, Math.PI / 2]}>
-                <cylinderGeometry args={[0.1, 0.1, 0.04, 24]} />
-                <meshStandardMaterial color="#cfd3d8" metalness={0.8} roughness={0.3} />
+            {/* poulie à gorge dans sa chape, serrée au bord du plateau */}
+            <group position={[pul.x, TY - 0.05, pul.z]} rotation={[0, a, 0]}>
+              <Pulley r={0.1} width={0.05} />
+              {[-0.045, 0.045].map((z) => (
+                <mesh key={z} position={[-0.05, -0.02, z]}>
+                  <boxGeometry args={[0.2, 0.09, 0.014]} />
+                  <meshStandardMaterial color="#5c646f" metalness={0.75} roughness={0.4} />
+                </mesh>
+              ))}
+              <mesh position={[-0.17, -0.03, 0]}>
+                <boxGeometry args={[0.1, 0.14, 0.14]} />
+                <meshStandardMaterial color="#5c646f" metalness={0.75} roughness={0.4} />
               </mesh>
             </group>
             <mesh position={[pul.x + dir.x * 0.1, (TY + yM) / 2, pul.z + dir.z * 0.1]}>
               <cylinderGeometry args={[0.005, 0.005, TY - yM, 6]} />
               <meshBasicMaterial color={COLORS[i]} />
             </mesh>
-            <mesh position={[pul.x + dir.x * 0.1, yM, pul.z + dir.z * 0.1]} castShadow>
-              <cylinderGeometry args={[0.09, 0.09, 0.08 + (ms[i] / 1000) * 0.5, 24]} />
-              <meshStandardMaterial color="#5b6470" metalness={0.7} roughness={0.35} />
-            </mesh>
-            <Html position={[pul.x + dir.x * 0.4, yM, pul.z + dir.z * 0.4]} center zIndexRange={[10, 0]}>
+            <group position={[pul.x + dir.x * 0.1, yM, pul.z + dir.z * 0.1]}>
+              <HookMass r={0.055 + 0.05 * Math.cbrt(ms[i] / 500)} h={0.07 + (ms[i] / 1000) * 0.35} />
+            </group>
+            <Html position={[pul.x + dir.x * 0.4, yM - 0.15, pul.z + dir.z * 0.4]} center zIndexRange={[10, 0]}>
               <span className="lbl tiny" style={{ color: COLORS[i] }}>m{i + 1} = {ms[i]} g</span>
             </Html>
           </group>

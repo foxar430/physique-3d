@@ -1,6 +1,8 @@
-import { Component, Suspense, useRef, useState } from 'react'
+import { Component, Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls, Environment, Lightformer } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
+import Stage from './three/Stage.jsx'
+import { SETTINGS, TIERS, TIER_LABEL, setQuality, useQuality } from '../lib/quality.js'
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5]
 
@@ -35,8 +37,18 @@ const speedLabel = (s) => (s >= 1 ? '×' + s : s >= 0.1 ? '×' + s : '÷' + Math
  * Gabarit commun à toutes les expériences :
  * scène 3D + panneau de réglages + courbes + cours en bref.
  */
-export default function ExperimentLayout({ meta, sim, scene, camera, controls, readouts, charts, course, onParamsReset, speeds = SPEEDS, speedNote, viewToggles = false }) {
+export default function ExperimentLayout({ meta, sim, scene, camera, controls, readouts, charts, course, onParamsReset, speeds = SPEEDS, speedNote, viewToggles = false, room = 'lab' }) {
   const stageRef = useRef(null)
+  const { choice, tier } = useQuality()
+  const quality = SETTINGS[tier]
+  // inutile de dessiner la 3D quand on lit les courbes ou le cours plus bas dans la page
+  const [onScreen, setOnScreen] = useState(true)
+  const sceneRef = useRef(null)
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting))
+    io.observe(sceneRef.current)
+    return () => io.disconnect()
+  }, [])
   const toggles =
     viewToggles === true
       ? [{ key: 'tensions', label: 'Flèches tension et intensité' }, { key: 'flow', label: 'Sens du courant (animé)' }]
@@ -64,32 +76,19 @@ export default function ExperimentLayout({ meta, sim, scene, camera, controls, r
       </header>
 
       <div className="exp-grid" ref={stageRef}>
-        <section className="stage" aria-label="Scène 3D">
+        <section className="stage" ref={sceneRef} aria-label="Scène 3D">
           <SceneBoundary>
-          <Canvas key={String(camera?.position)} camera={{ position: camera?.position ?? [0, 2, 6], fov: camera?.fov ?? 45 }} shadows dpr={[1, 2]}>
+          <Canvas
+            key={String(camera?.position)}
+            camera={{ position: camera?.position ?? [0, 2, 6], fov: camera?.fov ?? 45 }}
+            shadows={quality.shadows}
+            dpr={quality.dpr}
+            frameloop={onScreen ? 'always' : 'never'}
+            gl={{ powerPreference: 'high-performance' }}
+          >
             <Suspense fallback={null}>
-              <color attach="background" args={['#14171c']} />
-              <ambientLight intensity={0.5} />
-              <directionalLight
-                position={[4, 8, 5]}
-                intensity={1.6}
-                castShadow
-                shadow-mapSize={[2048, 2048]}
-                shadow-camera-left={-7}
-                shadow-camera-right={7}
-                shadow-camera-top={5}
-                shadow-camera-bottom={-5}
-                shadow-bias={-0.0004}
-              />
-              <directionalLight position={[-5, 3, -4]} intensity={0.4} />
-              {/* éclairage studio procédural (reflets des métaux), sans fichier externe */}
-              <Environment resolution={128} frames={1}>
-                <Lightformer form="rect" intensity={2.2} position={[0, 6, 2]} rotation-x={Math.PI / 2} scale={[10, 6, 1]} />
-                <Lightformer form="rect" intensity={1.2} position={[-6, 2, 0]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-                <Lightformer form="rect" intensity={0.8} position={[6, 2, -2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} color="#cfe3ff" />
-              </Environment>
-              {typeof scene === 'function' ? scene(view) : scene}
-              <OrbitControls makeDefault target={camera?.target ?? [0, 0, 0]} enablePan={false} minDistance={2} maxDistance={20} />
+              <Stage tier={tier} room={room}>{typeof scene === 'function' ? scene(view) : scene}</Stage>
+              <OrbitControls makeDefault target={camera?.target ?? [0, 0, 0]} enablePan={false} minDistance={2} maxDistance={20} maxPolarAngle={room === 'outdoor' ? 1.52 : room === 'space' ? Math.PI : 1.75} />
             </Suspense>
           </Canvas>
           </SceneBoundary>
@@ -129,6 +128,13 @@ export default function ExperimentLayout({ meta, sim, scene, camera, controls, r
             ))}
           </div>
           {speedNote && <p className="small muted">{speedNote}</p>}
+          <label className="quality">
+            <span>Qualité 3D</span>
+            <select value={choice} onChange={(e) => setQuality(e.target.value)}>
+              <option value="auto">Auto{choice === 'auto' ? ` (${TIER_LABEL[tier].toLowerCase()})` : ''}</option>
+              {TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+            </select>
+          </label>
           <h2>Paramètres</h2>
           {controls}
           {onParamsReset && (

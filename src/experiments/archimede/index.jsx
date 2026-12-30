@@ -6,7 +6,8 @@ import Slider from '../../components/Slider.jsx'
 import Plot from '../../components/Plot.jsx'
 import { useSimulation } from '../../lib/useSimulation.js'
 import { clockModel } from '../../lib/color.js'
-import { Table, steel } from '../../components/three/Lab.jsx'
+import { Table } from '../../components/three/Lab.jsx'
+import { Dynamometer, Stand, brass, steel } from '../../components/three/props.jsx'
 
 export const meta = {
   id: 'archimede',
@@ -41,8 +42,12 @@ function Beaker({ x = 0, R = 0.55, H = 1.1, level = 0.75, color }) {
         <cylinderGeometry args={[R, R, H, 48, 1, true]} />
         <meshPhysicalMaterial color="#e8f4ff" transparent opacity={0.18} roughness={0.03} clearcoat={1} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
-      <mesh position={[0, 0.01, 0]}>
-        <cylinderGeometry args={[R, R, 0.02, 48]} />
+      <mesh position={[0, H, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[R + 0.006, 0.014, 10, 56]} />
+        <meshPhysicalMaterial color="#eef7ff" transparent opacity={0.55} roughness={0.05} clearcoat={1} />
+      </mesh>
+      <mesh position={[0, 0.015, 0]}>
+        <cylinderGeometry args={[R, R, 0.03, 48]} />
         <meshPhysicalMaterial color="#e8f4ff" transparent opacity={0.3} />
       </mesh>
       <mesh position={[0, (level * H) / 2 + 0.01, 0]}>
@@ -69,34 +74,15 @@ function ArchimedeScene({ p }) {
   // bas du solide : immergé sur imm % de sa hauteur
   const bottom = surface - (p.imm / 100) * hCyl
   const top = bottom + hCyl
-  const stretch = a.F * 0.12 // allongement du ressort du dynamomètre
   return (
     <group>
       <Table size={[6, 0.16, 3]} position={[0, -0.08, 0]} />
       <Beaker R={0.5} H={H} level={level + ((p.imm / 100) * hCyl * rCyl * rCyl) / (0.5 * 0.5) / H} color={LIQ[p.liq].color} />
-      {/* potence */}
-      <RoundedBox args={[0.6, 0.06, 0.5]} radius={0.02} position={[-1.2, 0.03, 0]}>
-        <meshStandardMaterial color="#2a2d33" />
-      </RoundedBox>
-      <mesh position={[-1.2, 1.4, 0]}>
-        <cylinderGeometry args={[0.035, 0.035, 2.8, 12]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
-      <mesh position={[-0.6, 2.75, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.025, 0.025, 1.2, 12]} />
-        <meshStandardMaterial {...steel} />
-      </mesh>
+      <Stand position={[-1.2, 0, 0]} height={2.95} arm={{ y: 2.75, length: 1.2 }} base={[0.8, 0.6]} />
       {/* dynamomètre */}
-      <group position={[0, 2.7, 0]}>
-        <mesh position={[0, -0.35, 0]}>
-          <cylinderGeometry args={[0.07, 0.07, 0.7, 20]} />
-          <meshPhysicalMaterial color="#e8f4ff" transparent opacity={0.4} />
-        </mesh>
-        <mesh position={[0, -0.12 - stretch, 0]}>
-          <boxGeometry args={[0.1, 0.02, 0.1]} />
-          <meshBasicMaterial color="#e5484d" />
-        </mesh>
-        <Html position={[0.45, -0.35, 0]} center zIndexRange={[10, 0]}>
+      <group position={[0, 2.73, 0]}>
+        <Dynamometer F={a.F} max={a.F > 5 ? 10 : 5} length={0.6} />
+        <Html position={[0.6, -0.35, 0]} center zIndexRange={[10, 0]}>
           <div className="vm-screen"><small>dynamomètre</small><b>{a.F.toFixed(2)} N</b></div>
         </Html>
       </group>
@@ -107,7 +93,11 @@ function ArchimedeScene({ p }) {
       </mesh>
       <mesh position={[0, bottom + hCyl / 2, 0]} castShadow>
         <cylinderGeometry args={[rCyl, rCyl, hCyl, 32]} />
-        <meshStandardMaterial color="#b8bec7" metalness={0.85} roughness={0.3} />
+        <meshStandardMaterial {...brass} />
+      </mesh>
+      <mesh position={[0, top + 0.02, 0]}>
+        <torusGeometry args={[0.025, 0.007, 8, 20]} />
+        <meshStandardMaterial {...steel} />
       </mesh>
       <Html position={[0.7, surface + 0.1, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">{LIQ[p.liq].name} (ρ = {a.rho} kg/m³)</span></Html>
     </group>

@@ -38,6 +38,7 @@ export default function LensExperiment() {
       sim={sim}
       speeds={[1]}
       camera={{ position: [0.5, 1.6, 4.4], target: [0.4, 1.0, 0] }}
+      room="dark"
       scene={<LensScene sim={sim} />}
       onParamsReset={() => setParams(DEFAULTS)}
       readouts={

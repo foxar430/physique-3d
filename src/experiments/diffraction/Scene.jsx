@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { Table } from '../../components/three/Lab.jsx'
 import { intensity, spotWidth, prism, SPECTRUM, APEX } from './model.js'
 import { wavelengthRGB, wavelengthHex } from '../../lib/color.js'
 
@@ -18,10 +19,7 @@ function Bench({ from = -4.4, to = 4.6 }) {
   const len = to - from
   return (
     <group>
-      <mesh position={[0, -0.08, 0.3]} receiveShadow>
-        <boxGeometry args={[11, 0.16, 6]} />
-        <meshStandardMaterial color="#4a3a2c" roughness={0.8} />
-      </mesh>
+      <Table size={[11, 0.16, 6]} position={[0, -0.08, 0.3]} color="#6b4d31" />
       <mesh position={[(from + to) / 2, 0.08, 0]} castShadow receiveShadow>
         <boxGeometry args={[len, 0.16, 0.32]} />
         <meshStandardMaterial color="#8d96a0" metalness={0.8} roughness={0.32} />

@@ -1,30 +1,32 @@
 import { useMemo, useRef, useImperativeHandle, forwardRef } from 'react'
-import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { FLOOR_Y } from './Stage.jsx'
+import { WoodMaterial } from './props.jsx'
 
-export const steel = { color: '#c9ced6', metalness: 0.95, roughness: 0.2 }
+export { steel, Stand } from './props.jsx'
 
-/** Paillasse en bois. */
-export function Table({ size = [10, 0.16, 5], position = [0, -0.08, 0], color = '#4a3a2c' }) {
+/** Table de TP : plateau en bois (ou stratifié si la couleur est claire) sur piètement métallique. */
+export function Table({ size = [10, 0.16, 5], position = [0, -0.08, 0], color = '#9a7248' }) {
+  const [w, h, d] = size
+  const light = new THREE.Color(color).getHSL({}).l > 0.6
+  const top = position[1] - h / 2
+  const legH = top - FLOOR_Y
   return (
-    <mesh position={position} receiveShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial color={color} roughness={0.8} />
-    </mesh>
-  )
-}
-
-/** Support : socle + tige verticale. */
-export function Stand({ position = [0, 0, 0], height = 1.5 }) {
-  return (
-    <group position={position}>
-      <RoundedBox args={[0.5, 0.06, 0.36]} radius={0.02} position={[0, 0.03, 0]} castShadow>
-        <meshStandardMaterial color="#2a2d33" roughness={0.5} />
-      </RoundedBox>
-      <mesh position={[0, height / 2, 0]} castShadow>
-        <cylinderGeometry args={[0.03, 0.03, height, 12]} />
-        <meshStandardMaterial {...steel} />
+    <group>
+      <mesh position={position} receiveShadow castShadow>
+        <boxGeometry args={size} />
+        {light ? <meshStandardMaterial color={color} roughness={0.5} /> : <WoodMaterial color={color} repeat={[w / 5, d / 2.6]} />}
       </mesh>
+      <mesh position={[position[0], top - 0.09, position[2]]}>
+        <boxGeometry args={[w - 0.5, 0.18, d - 0.5]} />
+        <meshStandardMaterial color="#30363e" metalness={0.5} roughness={0.5} />
+      </mesh>
+      {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b], i) => (
+        <mesh key={i} position={[position[0] + a * (w / 2 - 0.4), top - legH / 2, position[2] + b * (d / 2 - 0.4)]} castShadow>
+          <boxGeometry args={[0.16, legH, 0.16]} />
+          <meshStandardMaterial color="#30363e" metalness={0.5} roughness={0.5} />
+        </mesh>
+      ))}
     </group>
   )
 }

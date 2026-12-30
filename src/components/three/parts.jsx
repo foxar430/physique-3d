@@ -6,6 +6,8 @@ import { useMemo } from 'react'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { Lead } from './Wire.jsx'
+import { Table } from './Lab.jsx'
+import { Cabinet, Dial } from './props.jsx'
 
 export const BOARD_Y = 0.05
 
@@ -198,30 +200,32 @@ export function Bench({ kind = 'battery', textRef }) {
   const gbf = kind === 'gbf'
   return (
     <group>
-      <RoundedBox args={[0.95, 0.8, 1.6]} radius={0.06} position={[0, 0.4, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color={gbf ? '#3b4a63' : '#d6dade'} roughness={0.55} metalness={0.1} />
-      </RoundedBox>
-      {/* face avant (+x) */}
-      <mesh position={[0.48, 0.42, 0]}>
-        <boxGeometry args={[0.02, 0.66, 1.44]} />
-        <meshStandardMaterial color="#1b1e23" roughness={0.7} />
-      </mesh>
-      <mesh position={[0.495, 0.58, -0.25]}>
-        <boxGeometry args={[0.01, 0.2, 0.62]} />
-        <meshStandardMaterial color={gbf ? '#0e1626' : '#0e1a12'} emissive={gbf ? '#123a66' : '#0d3d1a'} emissiveIntensity={0.6} />
-      </mesh>
-      {[0.12, 0.38].map((z, i) => (
-        <group key={z} position={[0.5, 0.3, z]}>
-          <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.07, 0.08, 0.05, 24]} />
-            <meshStandardMaterial color="#cfd3d8" metalness={0.5} roughness={0.35} />
+      {/* coffret tourné vers +x */}
+      <group rotation={[0, Math.PI / 2, 0]}>
+        <Cabinet w={1.6} h={0.75} d={0.95} color={gbf ? '#41526e' : '#cfd4d9'} face="#1d2026" handle={!gbf} />
+        <group position={[0, 0, 0.491]}>
+          {/* afficheur encastré */}
+          <mesh position={[0.25, 0.58, 0]}>
+            <boxGeometry args={[0.72, 0.28, 0.02]} />
+            <meshStandardMaterial color="#0a0b0d" roughness={0.35} />
           </mesh>
-          <mesh position={[0.03, 0.04, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <boxGeometry args={[0.012, 0.012, 0.05]} />
-            <meshStandardMaterial color={i ? '#c0392b' : '#333'} />
+          <mesh position={[0.25, 0.58, 0.011]}>
+            <planeGeometry args={[0.62, 0.2]} />
+            <meshStandardMaterial color={gbf ? '#0e1626' : '#0e1a12'} emissive={gbf ? '#123a66' : '#0d3d1a'} emissiveIntensity={0.7} roughness={0.15} />
+          </mesh>
+          <Dial position={[-0.12, 0.3, 0]} dark turn={-0.8} />
+          <Dial position={[-0.42, 0.3, 0]} dark turn={0.9} />
+          {/* interrupteur et voyant */}
+          <mesh position={[-0.55, 0.62, 0.01]}>
+            <boxGeometry args={[0.09, 0.14, 0.04]} />
+            <meshStandardMaterial color="#0c0d0f" roughness={0.5} />
+          </mesh>
+          <mesh position={[-0.38, 0.62, 0.01]}>
+            <sphereGeometry args={[0.018, 12, 10]} />
+            <meshStandardMaterial color="#1f8f4a" emissive="#2dff7a" emissiveIntensity={1.2} />
           </mesh>
         </group>
-      ))}
+      </group>
       {/* bornes de sortie + (rouge) et − (noire) */}
       {[[-0.6, '#c0392b'], [0.6, '#22252a']].map(([z, c]) => (
         <mesh key={z} position={[0.52, 0.22, z]} rotation={[0, 0, Math.PI / 2]}>
@@ -280,6 +284,12 @@ export function Multimeter({ textRef, label }) {
         <cylinderGeometry args={[0.16, 0.17, 0.05, 32]} />
         <meshStandardMaterial color="#3a3e45" roughness={0.5} />
       </mesh>
+      {Array.from({ length: 12 }, (_, k) => (
+        <mesh key={'g' + k} position={[0.215 * Math.sin((k * Math.PI) / 6), 0.1715, 0.12 + 0.215 * Math.cos((k * Math.PI) / 6)]} rotation={[-Math.PI / 2, 0, (k * Math.PI) / 6]}>
+          <planeGeometry args={[0.014, 0.04]} />
+          <meshBasicMaterial color={k < 4 ? '#e5484d' : k < 8 ? '#e9ecef' : '#4aa3ff'} />
+        </mesh>
+      ))}
       <mesh position={[0, 0.22, 0.12]}>
         <boxGeometry args={[0.04, 0.02, 0.28]} />
         <meshStandardMaterial color="#e8e8e8" />
@@ -325,10 +335,7 @@ export function Breadboard({ size = [7.6, 0.1, 3.5], position = [0.3, -0.05, 0] 
         <meshStandardMaterial map={tex} roughness={0.8} />
       </RoundedBox>
       {/* paillasse */}
-      <mesh position={[position[0], -0.16, position[2]]} receiveShadow>
-        <boxGeometry args={[size[0] + 1.6, 0.12, size[2] + 1.4]} />
-        <meshStandardMaterial color="#6f5238" roughness={0.75} />
-      </mesh>
+      <Table size={[size[0] + 1.8, 0.16, size[2] + 1.6]} position={[position[0], -0.18, position[2]]} />
     </group>
   )
 }

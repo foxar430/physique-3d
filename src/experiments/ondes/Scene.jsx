@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { useQuality } from '../../lib/quality.js'
+import { Table } from '../../components/three/Lab.jsx'
 import { Bench } from '../../components/three/parts.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { shownTime, yS, y as yAt } from './model.js'
@@ -47,7 +49,10 @@ function makeUniforms() {
 
 /** Surface d'eau : matériau physique (reflets de l'environnement) + déplacement et normales calculés dans le shader. */
 function Water({ uniforms }) {
-  const geo = useMemo(() => new THREE.PlaneGeometry(W, W, SEG, SEG).rotateX(-Math.PI / 2), [])
+  // le relief fin est calculé par pixel : une grille plus lâche suffit sur les petites machines
+  const { tier } = useQuality()
+  const seg = { low: 90, medium: 160, high: SEG }[tier]
+  const geo = useMemo(() => new THREE.PlaneGeometry(W, W, seg, seg).rotateX(-Math.PI / 2), [seg])
   const mat = useMemo(() => {
     const m = new THREE.MeshPhysicalMaterial({
       color: '#17698c',
@@ -378,10 +383,7 @@ export default function WaveScene({ sim }) {
   return (
     <group>
       {/* paillasse */}
-      <mesh position={[0, -0.08, 0.3]} receiveShadow>
-        <boxGeometry args={[11, 0.16, 7.4]} />
-        <meshStandardMaterial color="#6f5238" roughness={0.75} />
-      </mesh>
+      <Table size={[11, 0.16, 7.4]} position={[0, -0.08, 0.3]} />
       <Screen uniforms={uniforms} />
       <Tank />
       <Water uniforms={uniforms} />

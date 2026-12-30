@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
+import { Table } from '../../components/three/Lab.jsx'
+import { Spring } from '../../components/three/props.jsx'
 import { steady, xe } from './model.js'
 
 const SCALE = 10 // 1 unité = 10 cm
@@ -9,18 +11,6 @@ const ANCHOR_X = -2.3 // extrémité du ressort (au repos de l'excitateur)
 const EQ_X = 0.9 // position d'équilibre du centre du mobile
 const Y = 0.62 // hauteur de l'axe du ressort
 const GL = 0.7 // longueur du mobile
-
-function useHelix(turns = 16, radius = 0.13, wire = 0.02) {
-  return useMemo(() => {
-    class Helix extends THREE.Curve {
-      getPoint(u, out = new THREE.Vector3()) {
-        const a = u * turns * Math.PI * 2
-        return out.set(u, radius * Math.cos(a), radius * Math.sin(a))
-      }
-    }
-    return new THREE.TubeGeometry(new Helix(), turns * 24, wire, 8, false)
-  }, [turns, radius, wire])
-}
 
 /** Rail du banc à coussin d'air (profil en toit) avec ses trous. */
 function AirTrack() {
@@ -43,10 +33,7 @@ function AirTrack() {
   return (
     <group>
       {/* paillasse */}
-      <mesh position={[0, -0.08, 0.2]} receiveShadow>
-        <boxGeometry args={[9, 0.16, 4]} />
-        <meshStandardMaterial color="#6f5238" roughness={0.75} />
-      </mesh>
+      <Table size={[9, 0.16, 4]} position={[0, -0.08, 0.2]} />
       {/* pieds */}
       {[-2.9, 2.9].map((x) => (
         <mesh key={x} position={[x, 0.13, 0]} castShadow>
@@ -109,8 +96,8 @@ function Ruler() {
 }
 
 export default function ForcedSpringScene({ sim }) {
-  const helix = useHelix()
   const spring = useRef()
+  const springPos = useRef()
   const glider = useRef()
   const disc = useRef()
   const rod = useRef()
@@ -148,8 +135,8 @@ export default function ForcedSpringScene({ sim }) {
     // mobile + ressort
     const cx = EQ_X + s.x * SCALE
     glider.current.position.x = cx
-    spring.current.position.x = ax + 0.08
-    spring.current.scale.x = Math.max(cx - GL / 2 - ax - 0.08, 0.05)
+    springPos.current.position.x = ax + 0.12
+    spring.current.setLength(Math.max(cx - GL / 2 - ax - 0.12, 0.05))
 
     // amplitude du régime permanent (repères fantômes)
     const Xm = steady(p).Xm * SCALE
@@ -202,9 +189,9 @@ export default function ForcedSpringScene({ sim }) {
       </Html>
 
       {/* ressort */}
-      <mesh ref={spring} geometry={helix} position={[ANCHOR_X, Y, 0]} castShadow>
-        <meshStandardMaterial color="#cfd6de" metalness={0.9} roughness={0.25} />
-      </mesh>
+      <group ref={springPos} position={[ANCHOR_X, Y, 0]}>
+        <Spring ref={spring} turns={16} radius={0.12} wire={0.014} />
+      </group>
 
       {/* mobile autoporteur */}
       <group ref={glider} position={[EQ_X, 0, 0]}>

@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { Table, steel, Vector } from '../../components/three/Lab.jsx'
+import { WoodMaterial } from '../../components/three/props.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { Bench } from '../../components/three/parts.jsx'
 import { GAP, XMIN, XMAX, WHEEL_R, Bsigned } from './model.js'
@@ -74,9 +75,10 @@ function Rails({ sim }) {
   return (
     <group>
       {/* socle isolant */}
-      <RoundedBox args={[(XMAX - XMIN) * K + 1.2, 0.12, 2 * hl + 1]} radius={0.04} position={[0, RY - 0.2, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color="#6b4f35" roughness={0.7} />
-      </RoundedBox>
+      <mesh position={[0, RY - 0.2, 0]}>
+        <boxGeometry args={[(XMAX - XMIN) * K + 1.2, 0.12, 2 * hl + 1]} />
+        <WoodMaterial color="#7a4f2e" repeat={[0.8, 0.5]} />
+      </mesh>
       {[0.5, -0.5].map((s) => (
         <mesh key={s} position={[s * ((XMAX - XMIN) * K + 0.6), (RY - 0.26) / 2, 0]}>
           <boxGeometry args={[0.2, RY - 0.26, 2 * hl + 0.6]} />

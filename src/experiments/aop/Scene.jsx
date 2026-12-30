@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { Breadboard, Bench, Resistor } from '../../components/three/parts.jsx'
 import { Lead } from '../../components/three/Wire.jsx'
 import { transfer, ue, VSAT } from './model.js'
+import { Cabinet, Dial } from '../../components/three/props.jsx'
 
 const Y = 0.05
 
@@ -78,18 +79,17 @@ function Oscilloscope({ sim }) {
   })
   return (
     <group position={[2.9, 0, -0.4]} rotation={[0, -0.5, 0]}>
-      <RoundedBox args={[1.5, 1.05, 0.9]} radius={0.06} position={[0, 0.53, 0]} castShadow>
-        <meshStandardMaterial color="#c9ccd1" roughness={0.5} />
-      </RoundedBox>
-      <mesh position={[-0.2, 0.62, 0.452]}>
+      <Cabinet w={1.5} h={1} d={0.9} />
+      <mesh position={[-0.2, 0.62, 0.462]}>
+        <boxGeometry args={[0.98, 0.7, 0.03]} />
+        <meshStandardMaterial color="#1a1c20" roughness={0.4} />
+      </mesh>
+      <mesh position={[-0.2, 0.62, 0.4785]}>
         <planeGeometry args={[0.88, 0.6]} />
         <meshBasicMaterial map={tex} toneMapped={false} />
       </mesh>
       {[0.15, 0.3, 0.45].map((yy, i) => (
-        <mesh key={i} position={[0.48, yy + 0.3, 0.46]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.05, 0.05, 0.04, 20]} />
-          <meshStandardMaterial color="#2a2d33" />
-        </mesh>
+        <Dial key={i} position={[0.5, yy * 1.5 + 0.2, 0.465]} r={0.05} turn={i - 1} />
       ))}
       <Html position={[0, 1.2, 0]} center zIndexRange={[10, 0]}><span className="lbl tiny">Oscilloscope</span></Html>
     </group>

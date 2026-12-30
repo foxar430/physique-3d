@@ -1,8 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
-import { Vector, Path, useCanvasTexture } from '../../components/three/Lab.jsx'
+import { crispLathe } from '../../components/three/geometry.js'
+import { Vector, Path } from '../../components/three/Lab.jsx'
+import { WoodMaterial, cast, steel } from '../../components/three/props.jsx'
 import { flight, at } from './model.js'
 
 const X0 = -4 // point de lancement (unités de scène)
@@ -14,22 +16,6 @@ export const scaleFor = (p) => {
 }
 
 function Ground({ S }) {
-  const tex = useCanvasTexture(
-    1024,
-    256,
-    (g, W, H) => {
-      const grad = g.createLinearGradient(0, 0, 0, H)
-      grad.addColorStop(0, '#3f6b35')
-      grad.addColorStop(1, '#2f5528')
-      g.fillStyle = grad
-      g.fillRect(0, 0, W, H)
-      for (let i = 0; i < 4000; i++) {
-        g.fillStyle = `rgba(${40 + Math.random() * 40},${90 + Math.random() * 60},${30 + Math.random() * 30},0.5)`
-        g.fillRect(Math.random() * W, Math.random() * H, 2, 2)
-      }
-    },
-    [],
-  )
   // marques de distance tous les « pas » mètres
   const span = 9 / S
   const step = span > 60 ? 20 : span > 25 ? 5 : span > 10 ? 2 : 1
@@ -37,10 +23,6 @@ function Ground({ S }) {
   for (let m = 0; m * S <= 9.5; m += step) marks.push(m)
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.6, 0, 0]} receiveShadow>
-        <planeGeometry args={[12, 5]} />
-        <meshStandardMaterial map={tex} roughness={0.95} />
-      </mesh>
       {marks.map((m) => (
         <group key={m} position={[X0 + m * S, 0.005, 0.9]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -58,22 +40,41 @@ function Ground({ S }) {
 
 function Launcher({ p, S }) {
   const h = p.h0 * S
+  const barrel = useMemo(
+    () => crispLathe([[0, -0.2], [0.07, -0.2], [0.095, -0.17], [0.095, -0.04], [0.082, -0.01], [0.082, 0.26], [0.07, 0.26], [0.07, -0.1], [0, -0.1]], 32),
+    [],
+  )
   return (
     <group position={[X0, 0, 0]}>
       {h > 0.01 && (
-        <RoundedBox args={[0.7, h, 0.8]} radius={0.03} position={[-0.15, h / 2, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color="#8d6b4a" roughness={0.8} />
-        </RoundedBox>
+        <mesh position={[-0.15, h / 2, 0]}>
+          <boxGeometry args={[0.8, h, 0.85]} />
+          <WoodMaterial color="#c79a63" repeat={[0.4, Math.max(0.2, h / 2)]} />
+        </mesh>
       )}
       <group position={[0, h, 0]}>
-        <mesh position={[-0.12, 0.06, 0]} castShadow>
-          <boxGeometry args={[0.45, 0.12, 0.4]} />
-          <meshStandardMaterial color="#2a2d33" roughness={0.5} />
+        {/* socle, flasques et canon à ressort */}
+        <mesh position={[-0.12, 0.03, 0]}>
+          <boxGeometry args={[0.56, 0.06, 0.42]} />
+          <meshStandardMaterial {...cast} />
         </mesh>
-        <group rotation={[0, 0, (p.alpha * Math.PI) / 180]}>
-          <mesh position={[-0.12, 0, 0]} rotation={[0, 0, -Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.07, 0.08, 0.5, 24]} />
-            <meshStandardMaterial color="#b8372f" metalness={0.3} roughness={0.4} />
+        {[-0.13, 0.13].map((z) => (
+          <mesh key={z} position={[-0.12, 0.12, z]}>
+            <boxGeometry args={[0.2, 0.2, 0.04]} />
+            <meshStandardMaterial color="#6a727d" metalness={0.75} roughness={0.38} />
+          </mesh>
+        ))}
+        <mesh position={[-0.12, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.032, 0.032, 0.36, 16]} />
+          <meshStandardMaterial {...steel} />
+        </mesh>
+        <group position={[-0.12, 0.1, 0]} rotation={[0, 0, (p.alpha * Math.PI) / 180 - Math.PI / 2]}>
+          <mesh geometry={barrel} castShadow>
+            <meshPhysicalMaterial color="#b8372f" metalness={0.25} roughness={0.36} clearcoat={0.7} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, 0.26, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.082, 0.014, 10, 32]} />
+            <meshStandardMaterial {...steel} />
           </mesh>
         </group>
         <mesh position={[-0.12, 0.12, 0.13]}>
@@ -157,7 +158,7 @@ export default function ProjectileScene({ sim, view }) {
       </Html>
       <mesh ref={ball} castShadow>
         <sphereGeometry args={[0.07, 24, 18]} />
-        <meshStandardMaterial color="#f2f2f2" roughness={0.35} />
+        <meshStandardMaterial {...steel} />
       </mesh>
       <Vector ref={vV} color="#4cd17a" />
       <Vector ref={vX} color="#3e9bff" radius={0.016} />

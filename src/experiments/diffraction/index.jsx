@@ -42,6 +42,7 @@ export default function DiffractionExperiment() {
       sim={sim}
       speeds={[1]}
       camera={fente ? { position: [-0.9, 2.7, 5.2], target: [0.3, 0.8, -0.2] } : { position: [0.6, 4.6, 5.2], target: [0.6, 0.6, -0.6] }}
+      room="dark"
       scene={<DiffractionScene sim={sim} />}
       onParamsReset={() => setParams(DEFAULTS)}
       readouts={

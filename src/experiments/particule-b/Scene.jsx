@@ -3,7 +3,11 @@ import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { Table, steel, Path, useCanvasTexture } from '../../components/three/Lab.jsx'
+import { crispLathe } from '../../components/three/geometry.js'
 import { electron, spectro, cyclotron, DEE_R } from './model.js'
+
+/** flasque annulaire des bobines de Helmholtz */
+const flange = crispLathe([[1.41, -0.015], [1.53, -0.015], [1.53, 0.015], [1.41, 0.015], [1.41, -0.015]], 96)
 
 /** fait défiler des points lumineux le long d'une polyligne */
 function Runners({ pts, color, n = 30, speed = 0.25, size = 0.03, sim }) {
@@ -84,9 +88,21 @@ function Helmholtz({ sim }) {
       {[-0.75, 0.75].map((z) => (
         <group key={z}>
           <mesh position={[BC.x, BC.y, z]}>
-            <torusGeometry args={[1.5, 0.11, 20, 80]} />
-            <meshStandardMaterial map={coilTex} metalness={0.6} roughness={0.35} color="#d08040" />
+            <torusGeometry args={[1.5, 0.095, 16, 96]} />
+            <meshStandardMaterial map={coilTex} metalness={0.7} roughness={0.32} color="#d08040" />
           </mesh>
+          {/* spires de cuivre émaillé, tenues par deux flasques */}
+          {[-0.06, -0.02, 0.02, 0.06].map((dz) => (
+            <mesh key={dz} position={[BC.x, BC.y, z + dz]}>
+              <torusGeometry args={[1.592 - Math.abs(dz) * 0.4, 0.021, 8, 96]} />
+              <meshStandardMaterial color="#c9743a" metalness={0.88} roughness={0.28} />
+            </mesh>
+          ))}
+          {[-0.115, 0.115].map((dz) => (
+            <mesh key={dz} geometry={flange} position={[BC.x, BC.y, z + dz]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <meshStandardMaterial color="#24272d" roughness={0.5} metalness={0.3} />
+            </mesh>
+          ))}
           <mesh position={[BC.x, BC.y - 1.05, z]}>
             <boxGeometry args={[0.12, 0.5, 0.12]} />
             <meshStandardMaterial color="#2a2d33" />

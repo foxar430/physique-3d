@@ -47,6 +47,7 @@ export default function ProjectileExperiment() {
       sim={sim}
       speeds={[0.1, 0.25, 0.5, 1]}
       camera={{ position: [0.2, 1.9, 5.4], target: [0.3, 0.9, 0] }}
+      room="outdoor"
       viewToggles={TOGGLES}
       scene={(view) => <ProjectileScene sim={sim} view={view} />}
       onParamsReset={() => setParams(DEFAULTS)}

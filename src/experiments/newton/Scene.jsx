@@ -1,13 +1,46 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, RoundedBox } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { Table, Vector, useCanvasTexture } from '../../components/three/Lab.jsx'
+import { WoodMaterial, brass, cast, steel } from '../../components/three/props.jsx'
 import { LEN, G } from './model.js'
 
 const K = 3 // unités par mètre
 const L = LEN * K
 const MAXMARKS = 80
+
+/** Mobile à roulettes : châssis verni, 4 roues à bandage noir et surcharge en laiton. */
+function Cart() {
+  return (
+    <group>
+      <mesh position={[0, 0.02, 0]}>
+        <boxGeometry args={[0.46, 0.09, 0.3]} />
+        <meshPhysicalMaterial color="#d5383c" roughness={0.35} clearcoat={0.8} clearcoatRoughness={0.15} />
+      </mesh>
+      {[-0.15, 0.15].map((x) => [-0.17, 0.17].map((z) => (
+        <group key={x + '' + z} position={[x, -0.022, z]} rotation={[Math.PI / 2, 0, 0]}>
+          <mesh>
+            <cylinderGeometry args={[0.05, 0.05, 0.036, 24]} />
+            <meshStandardMaterial color="#1a1b1e" roughness={0.85} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[0.03, 0.03, 0.044, 20]} />
+            <meshStandardMaterial {...steel} />
+          </mesh>
+        </group>
+      )))}
+      <mesh position={[0, 0.115, 0]}>
+        <cylinderGeometry args={[0.095, 0.095, 0.1, 32]} />
+        <meshStandardMaterial {...brass} />
+      </mesh>
+      <mesh position={[0, 0.18, 0]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.05, 10]} />
+        <meshStandardMaterial {...steel} />
+      </mesh>
+    </group>
+  )
+}
 
 export default function InclineScene({ sim, view }) {
   const p = sim.paramsRef.current
@@ -71,21 +104,33 @@ export default function InclineScene({ sim, view }) {
   return (
     <group>
       <Table size={[9, 0.16, 3.4]} position={[0, -0.08, 0]} />
-      {/* cale + pied */}
-      <mesh position={[top.x + 0.1, (0.45 + wedgeH) / 2 - 0.05, 0]} castShadow>
-        <boxGeometry args={[0.35, 0.45 + wedgeH - 0.1, 0.6]} />
-        <meshStandardMaterial color="#8d6b4a" roughness={0.8} />
+      {/* cale en bois + pied réglable */}
+      <mesh position={[top.x + 0.1, (0.45 + wedgeH) / 2 - 0.05, 0]}>
+        <boxGeometry args={[0.38, 0.45 + wedgeH - 0.1, 0.62]} />
+        <WoodMaterial color="#c79a63" repeat={[0.25, 0.5]} />
       </mesh>
-      <mesh position={[-top.x - 0.1, 0.18, 0]} castShadow>
-        <boxGeometry args={[0.3, 0.36, 0.6]} />
-        <meshStandardMaterial color="#2a2d33" />
+      <mesh position={[-top.x - 0.1, 0.03, 0]}>
+        <boxGeometry args={[0.42, 0.06, 0.7]} />
+        <meshStandardMaterial {...cast} />
       </mesh>
+      {[-0.2, 0.2].map((z) => (
+        <mesh key={z} position={[-top.x - 0.1, 0.2, z]}>
+          <cylinderGeometry args={[0.035, 0.035, 0.32, 14]} />
+          <meshStandardMaterial {...steel} />
+        </mesh>
+      ))}
       {/* plan (rail) */}
       <group position={top.clone().addScaledVector(dir, L / 2)} rotation={[0, 0, -a]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[L + 0.2, 0.14, 0.34]} />
-          <meshStandardMaterial color="#9aa2ab" metalness={0.8} roughness={0.3} />
+        <mesh>
+          <boxGeometry args={[L + 0.2, 0.1, 0.34]} />
+          <meshStandardMaterial color="#9ea6af" metalness={0.85} roughness={0.34} />
         </mesh>
+        {[-0.14, 0.14].map((z) => (
+          <mesh key={z} position={[0, 0.055, z]}>
+            <boxGeometry args={[L + 0.2, 0.036, 0.04]} />
+            <meshStandardMaterial color="#d0d6dd" metalness={0.95} roughness={0.18} />
+          </mesh>
+        ))}
         <mesh position={[0, 0.071, 0.24]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[L, 0.1]} />
           <meshStandardMaterial map={ruler} roughness={0.6} />
@@ -94,21 +139,19 @@ export default function InclineScene({ sim, view }) {
           <boxGeometry args={[L, 0.12, 0.1]} />
           <meshStandardMaterial color="#d9d2bd" />
         </mesh>
-        {/* butée */}
-        <mesh position={[L / 2 + 0.05, 0.14, 0]}>
-          <boxGeometry args={[0.06, 0.16, 0.36]} />
-          <meshStandardMaterial color="#e0a000" />
+        {/* butée en caoutchouc */}
+        <mesh position={[L / 2 + 0.06, 0.13, 0]}>
+          <boxGeometry args={[0.06, 0.2, 0.36]} />
+          <meshStandardMaterial color="#e0a000" metalness={0.3} roughness={0.45} />
+        </mesh>
+        <mesh position={[L / 2 + 0.01, 0.15, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.05, 0.05, 0.05, 20]} />
+          <meshStandardMaterial color="#17181b" roughness={0.95} />
         </mesh>
       </group>
       {/* mobile */}
       <group ref={glider} rotation={[0, 0, -a]}>
-        <RoundedBox args={[0.42, 0.14, 0.42]} radius={0.03} castShadow>
-          <meshStandardMaterial color="#e5484d" roughness={0.4} metalness={0.2} />
-        </RoundedBox>
-        <mesh position={[0, 0.11, 0]}>
-          <boxGeometry args={[0.16, 0.08, 0.16]} />
-          <meshStandardMaterial color="#5b6470" metalness={0.6} roughness={0.35} />
-        </mesh>
+        <Cart />
       </group>
       <instancedMesh ref={marks} args={[null, null, MAXMARKS]}>
         <sphereGeometry args={[0.025, 10, 8]} />

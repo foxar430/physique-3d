@@ -32,6 +32,7 @@ export default function SpectrumExperiment() {
       sim={sim}
       speeds={[0.5, 1]}
       camera={{ position: [0.7, 2.9, 6.6], target: [0.7, 1.9, -0.4] }}
+      room="dark"
       scene={<SpectrumScene sim={sim} />}
       onParamsReset={() => setParams(DEFAULTS)}
       readouts={
